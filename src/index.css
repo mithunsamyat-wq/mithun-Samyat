@@ -1,0 +1,238 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Outfit", system-ui, -apple-system, sans-serif;
+  --font-sans: "Outfit", system-ui, -apple-system, sans-serif;
+  --font-logo: "Gaegu", cursive, sans-serif;
+  --font-mono: "Space Mono", ui-monospace, monospace;
+  --font-orbit: "DotGothic16", "Space Mono", monospace;
+}
+
+:root {
+  --og-canvas: #010103;
+  --og-deep: #070712;
+  --og-surface: rgba(20, 20, 40, 0.68);
+  --og-surface-solid: #101022;
+  --og-glass: rgba(255, 255, 255, 0.05);
+  --og-border: rgba(157, 141, 241, 0.3);
+  --og-border-strong: rgba(157, 141, 241, 0.72);
+  --og-accent: #9d8df1;
+  --og-accent-hover: #b7aaff;
+  --og-text: #f0f0ff;
+  --og-muted: rgba(240, 240, 255, 0.62);
+}
+
+[data-theme="deep-nebula"] {
+  --og-canvas: #04020d;
+  --og-deep: #0b061d;
+  --og-surface: rgba(28, 18, 54, 0.72);
+  --og-accent: #b39ddb;
+  --og-border: rgba(179, 157, 219, 0.34);
+}
+
+[data-theme="void-indigo"] {
+  --og-canvas: #01030a;
+  --og-deep: #060b1d;
+  --og-surface: rgba(14, 22, 48, 0.72);
+  --og-accent: #818cf8;
+  --og-border: rgba(129, 140, 248, 0.34);
+}
+
+html,
+body {
+  background-color: var(--og-canvas);
+  color: var(--og-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4,
+.font-display {
+  font-family: var(--font-display);
+  text-wrap: balance;
+}
+
+.font-logo {
+  font-family: var(--font-logo);
+}
+
+.font-orbit {
+  font-family: var(--font-orbit);
+}
+
+/* 3D Galaxy Scene Background (hermetic local nebula asset) */
+.galaxy-field {
+  position: fixed;
+  inset: -6%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(157, 141, 241, 0.16), transparent 60%),
+    linear-gradient(180deg, rgba(1, 1, 3, 0.58) 0%, rgba(1, 1, 3, 0.72) 55%, rgba(1, 1, 3, 0.92) 100%),
+    url('/src/assets/images/galaxy_vision_nebula_1796534046299.jpg');
+  background-size: cover;
+  background-position: center;
+  transform: scale(1.06);
+}
+
+/* Floating Satellite Decoration */
+.satellite {
+  position: fixed;
+  top: 14%;
+  right: 8%;
+  width: 120px;
+  height: 2px;
+  z-index: 0;
+  pointer-events: none;
+  background: var(--og-accent);
+  transform: rotate(-45deg);
+  box-shadow: 0 0 20px var(--og-accent);
+  opacity: 0.55;
+}
+
+.satellite::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  width: 6px;
+  height: 6px;
+  background: #ffffff;
+  border-radius: 50%;
+  top: -2px;
+  box-shadow: 0 0 15px #ffffff;
+}
+
+/* Sculptural 3D Logo Typography */
+.logo-3d {
+  font-family: var(--font-logo);
+  font-weight: 700;
+  color: #ffffff;
+  text-shadow:
+    0 4px 0 #3a3a4a,
+    0 8px 26px rgba(157, 141, 241, 0.52);
+  letter-spacing: -0.02em;
+}
+
+/* Gradient Sculptural Display Heading */
+.galaxy-heading {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 0.94;
+  background: linear-gradient(180deg, #ffffff 0%, #9d8df1 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Iconic Galactic Card with Offset Violet Shadow */
+.galactic-card {
+  background: var(--og-surface);
+  border: 2px solid var(--og-border);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 8px 8px 0 var(--og-border);
+  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.galactic-card-hover:hover {
+  transform: translate(-3px, -3px);
+  border-color: var(--og-accent);
+  box-shadow: 12px 12px 0 rgba(157, 141, 241, 0.78);
+}
+
+/* Protocol / Notice Pane */
+.notice-pane {
+  background: rgba(157, 141, 241, 0.12);
+  border: 1px solid var(--og-accent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* Orbit Pixel CTA Button */
+.btn-orbit {
+  background: transparent;
+  border: 2px solid var(--og-accent);
+  color: var(--og-accent);
+  font-family: var(--font-orbit);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
+}
+
+.btn-orbit:hover:not(:disabled) {
+  background: var(--og-accent);
+  color: #010103;
+  box-shadow: 0 0 22px rgba(157, 141, 241, 0.55);
+}
+
+.btn-orbit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-orbit-solid {
+  background: var(--og-accent);
+  border: 2px solid var(--og-accent);
+  color: #010103;
+  font-family: var(--font-orbit);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  transition: background-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
+}
+
+.btn-orbit-solid:hover:not(:disabled) {
+  background: var(--og-accent-hover);
+  border-color: var(--og-accent-hover);
+  box-shadow: 0 0 24px rgba(157, 141, 241, 0.65);
+}
+
+.btn-orbit-solid:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.meta-label {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--og-accent);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+select option {
+  background-color: #0d0d1f;
+  color: #f0f0ff;
+}
+
+/* Subtle cosmic scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(1, 1, 3, 0.6);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(157, 141, 241, 0.35);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(157, 141, 241, 0.65);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

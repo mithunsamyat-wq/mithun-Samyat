@@ -1,0 +1,6 @@
+{
+  "name": "OlymGate",
+  "description": "OlymGate — The Global AI-Powered Human Potential Ecosystem, powered by Morpheous Rockefeller. Connect people, exchange skills, learn with AI and Voice AI, discover opportunities, and build innovations.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
