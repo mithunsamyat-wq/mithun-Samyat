@@ -25,10 +25,43 @@ interface WorkspaceContextValue {
   verifyOtp: (challengeId: string, code: string) => Promise<UserProfile>;
   signOut: () => Promise<void>;
   refreshWorkspace: () => Promise<WorkspaceBootstrapData | null>;
+  getAuthHeaders: () => Promise<Record<string, string>>;
   apiFetch: <T = unknown>(url: string, init?: RequestInit) => Promise<T>;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | undefined>(undefined);
+
+const UI_PREFERENCE_LOCAL_KEYS = new Set([
+  'olymgate_accent_hex_v1',
+  'olymgate_appearance_v1',
+  'olymgate_rgb_glow_mode',
+  'olymgate_focus_audio_v1',
+  'olymgate_spatial_3d_v1',
+  'olymgate_skills_arena_v1',
+]);
+
+function clearClientPrivateStorage() {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith('olymgate_') && !UI_PREFERENCE_LOCAL_KEYS.has(key)) {
+        localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // ignore storage access restrictions
+  }
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
+      const key = sessionStorage.key(i);
+      if (key && key.startsWith('olymgate_')) {
+        sessionStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // ignore storage access restrictions
+  }
+}
 
 export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -42,43 +75,216 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const idTokenRef = useRef<string | null>(null);
   const otpTokenRef = useRef<string | null>(null);
 
-  const apiFetch = useCallback(async <T = unknown>(url: string, init?: RequestInit): Promise<T> => {
-    const headers = new Headers(init?.headers ?? {});
-    if (!headers.has('Content-Type') && init?.body && typeof init.body === 'string') {
-      headers.set('Content-Type', 'application/json');
-    }
+  const getAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
     if (otpTokenRef.current) {
-      headers.set('Authorization', `Bearer ${otpTokenRef.current}`);
-    } else if (auth.currentUser) {
+      return { Authorization: `Bearer ${otpTokenRef.current}` };
+    }
+    if (auth.currentUser) {
       try {
         idTokenRef.current = await auth.currentUser.getIdToken();
       } catch {
         idTokenRef.current = null;
       }
       if (idTokenRef.current) {
-        headers.set('Authorization', `Bearer ${idTokenRef.current}`);
+        return { Authorization: `Bearer ${idTokenRef.current}` };
       }
     } else if (idTokenRef.current) {
-      headers.set('Authorization', `Bearer ${idTokenRef.current}`);
+      return { Authorization: `Bearer ${idTokenRef.current}` };
     }
-
-    const res = await fetch(url, { ...init, headers });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error((json as { error?: string }).error || `Request failed (${res.status})`);
-    }
-    return json as T;
+    return {};
   }, []);
+
+  const apiFetch = useCallback(
+    async <T = unknown>(url: string, init?: RequestInit): Promise<T> => {
+      const headers = new Headers(init?.headers ?? {});
+      headers.set('X-Requested-With', 'OlymGate-App');
+      if (!headers.has('Content-Type') && init?.body && typeof init.body === 'string') {
+        headers.set('Content-Type', 'application/json');
+      }
+      const authHeaders = await getAuthHeaders();
+      for (const [k, v] of Object.entries(authHeaders)) {
+        headers.set(k, v);
+      }
+
+      const res = await fetch(url, {
+        ...init,
+        headers,
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const payload = (json ?? {}) as {
+          error?: string;
+          notice?: string;
+          retryAfterMs?: number;
+          quotaExceeded?: boolean;
+          retryable?: boolean;
+        };
+        const retryAfterHeader = res.headers.get('retry-after');
+        let retryAfterMs: number | undefined =
+          typeof payload.retryAfterMs === 'number' && Number.isFinite(payload.retryAfterMs)
+            ? payload.retryAfterMs
+            : undefined;
+        if (retryAfterMs === undefined && retryAfterHeader) {
+          const trimmedHeader = retryAfterHeader.trim();
+          const sec = Number(trimmedHeader);
+          if (Number.isFinite(sec) && sec > 0) {
+            retryAfterMs = Math.round(sec * 1000);
+          } else {
+            const parsedDate = Date.parse(trimmedHeader);
+            if (Number.isFinite(parsedDate)) {
+              retryAfterMs = Math.max(0, parsedDate - Date.now());
+            }
+          }
+        }
+        const err = new Error(
+          payload.error || payload.notice || `Request failed (${res.status})`
+        ) as Error & {
+          status?: number;
+          retryAfterMs?: number;
+          quotaExceeded?: boolean;
+          retryable?: boolean;
+        };
+        err.status = res.status;
+        if (retryAfterMs !== undefined) err.retryAfterMs = retryAfterMs;
+        if (payload.quotaExceeded || res.status === 429) err.quotaExceeded = true;
+        if (payload.retryable !== undefined) err.retryable = payload.retryable;
+        throw err;
+      }
+      return json as T;
+    },
+    [getAuthHeaders]
+  );
+
+  const revokeActiveOtpToken = useCallback(async () => {
+    const activeToken = otpTokenRef.current;
+    try {
+      const headers: Record<string, string> = { 'X-Requested-With': 'OlymGate-App' };
+      if (activeToken) {
+        headers.Authorization = `Bearer ${activeToken}`;
+      }
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers,
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+    } catch {
+      // Non-blocking cleanup
+    }
+  }, []);
+
+const OFFLINE_BOOTSTRAP_CACHE_KEY = 'olymgate_offline_bootstrap_v1';
+
+function buildOfflineBootstrapData(): WorkspaceBootstrapData {
+  const now = new Date().toISOString();
+  return {
+    isAuthenticated: false,
+    isAdmin: false,
+    profile: {
+      uid: 'guest-offline',
+      email: '',
+      phoneNumber: null,
+      fullName: 'Offline Explorer',
+      username: 'offline_explorer',
+      role: 'student',
+      age: null,
+      ageTier: 'adult_18_plus',
+      guardianEmail: null,
+      guardianConsentVerified: false,
+      qualifications: '',
+      aboutDetails: '',
+      onboardingCompleted: true,
+      bio: 'Running 100% locally offline with OMNARIS Local AI & Local Maps.',
+      country: 'India',
+      learningLevel: 'intermediate',
+      interests: ['AI', 'Mathematics', 'Science'],
+      skillsToTeach: [],
+      skillsToLearn: [],
+      avatarUrl: null,
+      customLogoUrl: null,
+      bannerUrl: null,
+      dashboardBgUrl: null,
+      themePreset: 'galaxy-vision',
+      isVerified: false,
+      allowDirectMessages: false,
+      reputationPoints: 0,
+      createdAt: now,
+    },
+    connectedModels: [
+      {
+        id: 'omnaris-local-offline',
+        name: 'OMNARIS Local AI (Offline)',
+        provider: 'On-Device Local Engine',
+        specialty: 'Offline math, STEM, code, founder archive, notes & local maps',
+        connected: true,
+        modality: 'text',
+      },
+    ],
+    providerStatus: [],
+    paymentsEnabled: false,
+    users: [],
+    memory: [],
+    usage: [],
+    connections: [],
+    communities: [],
+    messages: [],
+    skillExchanges: [],
+    mentorships: [],
+    projects: [],
+    opportunities: [],
+    applications: [],
+    marketplaceListings: [],
+    serviceOrders: [],
+    knowledgeResources: [],
+    notifications: [],
+    moderationReports: [],
+  };
+}
+
+function loadOfflineCachedBootstrap(): WorkspaceBootstrapData {
+  try {
+    const raw = localStorage.getItem(OFFLINE_BOOTSTRAP_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as WorkspaceBootstrapData;
+      if (parsed && parsed.profile?.uid) {
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore cache read errors
+  }
+  return buildOfflineBootstrapData();
+}
 
   const refreshWorkspace = useCallback(async (): Promise<WorkspaceBootstrapData | null> => {
     setError(null);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const offlineData = loadOfflineCachedBootstrap();
+      setData(offlineData);
+      setLoading(false);
+      return offlineData;
+    }
     try {
       const payload = await apiFetch<WorkspaceBootstrapData>('/api/bootstrap');
+      if (!payload || typeof payload !== 'object' || !payload.profile?.uid) {
+        throw new Error('Workspace bootstrap returned an incomplete profile payload.');
+      }
       setData(payload);
+      if (!payload.isAuthenticated) {
+        try {
+          localStorage.setItem(OFFLINE_BOOTSTRAP_CACHE_KEY, JSON.stringify(payload));
+        } catch {
+          // ignore storage quota errors
+        }
+      }
       return payload;
     } catch (err) {
+      const fallback = loadOfflineCachedBootstrap();
+      setData((prev) => prev ?? fallback);
       setError(err instanceof Error ? err.message : 'Unable to connect to OlymGate server.');
-      return null;
+      return fallback;
     } finally {
       setLoading(false);
     }
@@ -86,24 +292,51 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   useEffect(() => {
     let active = true;
-    const unsub = onAuthStateChanged(auth, async (user) => {
+    let bootSettled = false;
+
+    const triggerBootstrapOnce = async () => {
       if (!active) return;
-      setFirebaseUser(user);
-      if (user) {
-        otpTokenRef.current = null;
-        try {
-          idTokenRef.current = await user.getIdToken();
-        } catch {
+      bootSettled = true;
+      await refreshWorkspace();
+    };
+
+    // Immediate offline boot without waiting on remote Firebase Auth
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      void triggerBootstrapOnce();
+    }
+
+    // Safety fallback if Firebase Auth takes too long in a restricted iframe or weak network
+    const bootTimer = window.setTimeout(() => {
+      if (active && !bootSettled) {
+        void triggerBootstrapOnce();
+      }
+    }, 2200);
+
+    let unsub: (() => void) | undefined;
+    try {
+      unsub = onAuthStateChanged(auth, async (user) => {
+        if (!active) return;
+        setFirebaseUser(user);
+        if (user) {
+          otpTokenRef.current = null;
+          try {
+            idTokenRef.current = await user.getIdToken();
+          } catch {
+            idTokenRef.current = null;
+          }
+        } else {
           idTokenRef.current = null;
         }
-      } else {
-        idTokenRef.current = null;
-      }
-      await refreshWorkspace();
-    });
+        await triggerBootstrapOnce();
+      });
+    } catch {
+      void triggerBootstrapOnce();
+    }
+
     return () => {
       active = false;
-      unsub();
+      window.clearTimeout(bootTimer);
+      unsub?.();
     };
   }, [refreshWorkspace]);
 
@@ -111,9 +344,12 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setAuthBusy(true);
     setAuthError(null);
     try {
+      await revokeActiveOtpToken();
       otpTokenRef.current = null;
+      clearClientPrivateStorage();
       const result = await signInWithPopup(auth, googleAuthProvider);
       idTokenRef.current = await result.user.getIdToken();
+      setData(null);
       const payload = await refreshWorkspace();
       return payload?.profile ?? null;
     } catch (err) {
@@ -122,7 +358,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } finally {
       setAuthBusy(false);
     }
-  }, [refreshWorkspace]);
+  }, [refreshWorkspace, revokeActiveOtpToken]);
 
   const requestOtp = useCallback(
     async (identifier: string, channel: OtpChannel): Promise<OtpRequestResponse> => {
@@ -149,12 +385,21 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setAuthBusy(true);
       setAuthError(null);
       try {
+        if (otpTokenRef.current) {
+          await revokeActiveOtpToken();
+          otpTokenRef.current = null;
+        }
         const res = await apiFetch<{ token: string; profile: UserProfile }>('/api/auth/otp/verify', {
           method: 'POST',
           body: JSON.stringify({ challengeId, code }),
         });
+        if (auth.currentUser) {
+          await fbSignOut(auth);
+        }
+        clearClientPrivateStorage();
         idTokenRef.current = null;
         otpTokenRef.current = res.token;
+        setData(null);
         const payload = await refreshWorkspace();
         return payload?.profile ?? res.profile;
       } catch (err) {
@@ -165,15 +410,18 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setAuthBusy(false);
       }
     },
-    [apiFetch, refreshWorkspace]
+    [apiFetch, refreshWorkspace, revokeActiveOtpToken]
   );
 
   const signOut = useCallback(async () => {
     setAuthBusy(true);
     setAuthError(null);
     try {
+      await revokeActiveOtpToken();
       otpTokenRef.current = null;
       idTokenRef.current = null;
+      clearClientPrivateStorage();
+      setData(null);
       if (auth.currentUser) {
         await fbSignOut(auth);
       }
@@ -181,7 +429,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } finally {
       setAuthBusy(false);
     }
-  }, [refreshWorkspace]);
+  }, [refreshWorkspace, revokeActiveOtpToken]);
 
   useEffect(() => {
     const preset = data?.profile?.themePreset || 'galaxy-vision';
@@ -202,6 +450,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         verifyOtp,
         signOut,
         refreshWorkspace,
+        getAuthHeaders,
         apiFetch,
       }}
     >

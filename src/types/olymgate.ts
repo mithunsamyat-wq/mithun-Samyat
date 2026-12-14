@@ -1,16 +1,41 @@
-import type { AgeGroupTier } from '../utils/ecosystemRules';
+import type { AgeGroupTier } from '../utils/ecosystemRules.ts';
+
+export type EcosystemSection =
+  | 'home'
+  | 'ai'
+  | 'voice-studio'
+  | 'ai-tutoring'
+  | 'study-rooms'
+  | 'skills-arena'
+  | 'nexus'
+  | 'universal-lab'
+  | 'learning'
+  | 'connections'
+  | 'discover'
+  | 'missions'
+  | 'create'
+  | 'launchpad'
+  | 'marketplace'
+  | 'profile'
+  | 'portfolio';
 
 export type WorkspaceSection =
+  | EcosystemSection
+  | 'communities'
+  | 'career'
+  | 'opportunities'
+  | 'skills'
+  | 'innovation'
+  | 'business'
+  | 'creative'
+  | 'mentorship'
+  | 'services'
   | 'dashboard'
   | 'ai-engine'
   | 'voice-ai'
   | 'action-agent'
   | 'mindlink'
-  | 'skills'
   | 'mentors'
-  | 'innovation'
-  | 'opportunities'
-  | 'marketplace'
   | 'library'
   | 'studio'
   | 'admin';
@@ -56,9 +81,67 @@ export interface ConnectedModel {
 }
 
 export interface ProviderStatus {
+  id?: string;
   provider: string;
   connected: boolean;
+  statusLabel?: string;
   models: string[];
+}
+
+export interface OrchestratorSubtaskView {
+  id: string;
+  agentId: string;
+  agentName: string;
+  division: string;
+  question: string;
+  assignedModel: string;
+  assignedProvider: string;
+  status: 'pending' | 'running' | 'completed' | 'fallback' | 'failed';
+  output: string;
+  latencyMs: number;
+  promptTokens: number;
+  responseTokens: number;
+  attempts: number;
+  usedSearchGrounding?: boolean;
+  errorMessage?: string;
+}
+
+export interface OrchestratorSourceView {
+  title: string;
+  url: string;
+}
+
+export interface OrchestratorQualityView {
+  score: number;
+  label: 'Verified & Comprehensive' | 'Strong' | 'Partial (Review Recommended)';
+  notes: string[];
+  disagreementsFound: number;
+  uncertaintyFlagged: boolean;
+}
+
+export interface OrchestrationJobRecord {
+  id: string;
+  userUid: string;
+  mode: 'auto' | 'research' | 'study' | 'project' | 'coding';
+  prompt: string;
+  status: 'queued' | 'decomposing' | 'executing' | 'verifying' | 'synthesizing' | 'completed' | 'failed';
+  progressPct: number;
+  stageLabel: string;
+  intentSummary: string;
+  subtasks: OrchestratorSubtaskView[];
+  disagreements: string[];
+  sources: OrchestratorSourceView[];
+  qualityReport: OrchestratorQualityView | null;
+  finalAnswer: string;
+  totalTokens: number;
+  estimatedCostUsd: string;
+  totalLatencyMs: number;
+  cached: boolean;
+  requiresExternalApproval: boolean;
+  approvalNotice: string;
+  errorMessage?: string | null;
+  createdAt: string;
+  completedAt?: string | null;
 }
 
 export interface AiMemoryItem {
@@ -204,6 +287,14 @@ export interface ServiceOrderRecord {
   deliveryMode: string;
   status: string;
   quotationNote: string;
+  pickupAddress: string;
+  pickupPlaceId: string;
+  dropoffAddress: string;
+  dropoffPlaceId: string;
+  travelMode: string;
+  estimatedDistanceText: string;
+  estimatedDurationText: string;
+  deliveryStatus: string;
   createdAt: string;
 }
 

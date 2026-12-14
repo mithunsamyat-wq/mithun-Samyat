@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { otpChallenges } from '../db/schema.ts';
-import { normalizeOtpIdentifier, OtpChannel } from '../utils/ecosystemRules.ts';
+import { normalizeOtpIdentifier, type OtpChannel } from '../utils/ecosystemRules.ts';
 
 const OTP_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const SESSION_TTL_SEC = 24 * 60 * 60; // 24 hours
@@ -14,8 +14,17 @@ const SESSION_SIGNING_SECRET =
   process.env.SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
 
 const requestTimestamps = new Map<string, number[]>();
+const revokedTokenIds = new Map<string, number>();
+
+function pruneRevokedTokens() {
+  const nowSec = Math.floor(Date.now() / 1000);
+  for (const [jti, exp] of revokedTokenIds.entries()) {
+    if (exp <= nowSec) revokedTokenIds.delete(jti);
+  }
+}
 
 export interface OtpSessionPayload {
+  jti?: string;
   uid: string;
   email: string;
   phoneNumber?: string;
@@ -53,6 +62,7 @@ export function createOtpSessionToken(params: {
 }): string {
   const nowSec = Math.floor(Date.now() / 1000);
   const payload: OtpSessionPayload = {
+    jti: crypto.randomBytes(12).toString('hex'),
     uid: params.uid,
     email: params.email,
     ...(params.phoneNumber ? { phoneNumber: params.phoneNumber } : {}),
@@ -93,10 +103,19 @@ export function verifyOtpSessionToken(token: string): OtpSessionPayload | null {
       return null;
     }
     if (parsed.exp <= nowSec) return null;
+    if (parsed.jti && revokedTokenIds.has(parsed.jti)) return null;
     return parsed;
   } catch {
     return null;
   }
+}
+
+export function revokeOtpSessionToken(token: string): boolean {
+  pruneRevokedTokens();
+  const payload = verifyOtpSessionToken(token);
+  if (!payload || !payload.jti) return false;
+  revokedTokenIds.set(payload.jti, payload.exp);
+  return true;
 }
 
 function checkRateLimit(identifierKey: string): { allowed: boolean; retryAfterSec?: number } {

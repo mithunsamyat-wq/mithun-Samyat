@@ -1,0 +1,72 @@
+[
+  {
+    "userUid": "guest",
+    "intent": "navigate_workspace",
+    "commandText": "Open my portfolio",
+    "permissionTier": "low_risk",
+    "status": "executed",
+    "summary": "Opening your portfolio.",
+    "id": "act_cd7b0abff19a",
+    "timestamp": "2026-12-12T09:15:45.192Z"
+  },
+  {
+    "userUid": "guest",
+    "intent": "search_mentors",
+    "commandText": "Search for AI mentors",
+    "permissionTier": "low_risk",
+    "status": "executed",
+    "summary": "Matched 0 mentors for query \"AI\".",
+    "id": "act_5865143949a0",
+    "timestamp": "2026-12-12T09:15:36.759Z"
+  },
+  {
+    "userUid": "guest",
+    "intent": "search_mentors",
+    "commandText": "Search for AI mentors",
+    "permissionTier": "low_risk",
+    "status": "executed",
+    "summary": "Matched 0 mentors for query \"AI\".",
+    "id": "act_90214f69652f",
+    "timestamp": "2026-12-12T09:07:50.409Z"
+  },
+  {
+    "userUid": "guest",
+    "intent": "unknown_app_command",
+    "commandText": "Open OlymGate unknown vault",
+    "permissionTier": "low_risk",
+    "status": "unrecognized",
+    "summary": "I did not recognize that specific OlymGate section. You can ask me to open your portfolio, dashboard, profile, settings, projects, mentors, investors, messages, or uploaded documents.",
+    "id": "act_902bfddc494b",
+    "timestamp": "2026-12-12T09:07:42.436Z"
+  },
+  {
+    "userUid": "guest",
+    "intent": "search_investors",
+    "commandText": "Find relevant investors",
+    "permissionTier": "low_risk",
+    "status": "executed",
+    "summary": "Found 0 partner/investor profiles.",
+    "id": "act_7c74816a3122",
+    "timestamp": "2026-12-12T09:07:42.423Z"
+  },
+  {
+    "userUid": "guest",
+    "intent": "search_mentors",
+    "commandText": "Search for AI mentors",
+    "permissionTier": "low_risk",
+    "status": "executed",
+    "summary": "Matched 0 mentors for query \"AI\".",
+    "id": "act_5f9a329f6345",
+    "timestamp": "2026-12-12T09:07:42.159Z"
+  },
+  {
+    "userUid": "guest",
+    "intent": "navigate_workspace",
+    "commandText": "Open my portfolio",
+    "permissionTier": "low_risk",
+    "status": "executed",
+    "summary": "Opening your portfolio.",
+    "id": "act_9b57c33484b2",
+    "timestamp": "2026-12-12T09:07:42.098Z"
+  }
+]

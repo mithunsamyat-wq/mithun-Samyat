@@ -1,544 +1,836 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
-  Award,
-  CheckCircle2,
+  Box,
+  Check,
+  Headphones,
+  LayoutGrid,
   Loader2,
-  Plus,
-  ShieldAlert,
+  Moon,
+  Palette,
   Sparkles,
-  UserCheck,
+  Sun,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
-import { Nature3DBackground } from './Nature3DBackground';
 import { useWorkspace } from '../context/WorkspaceContext';
 import type { UserProfile } from '../types/olymgate';
 import {
-  deriveAgeTierFromAge,
-  requiresGuardianConsent,
-  validateWhoAreYouPayload,
-} from '../utils/ecosystemRules';
+  ACCENT_PRESETS,
+  OLYMGATE_BRAND_NAME,
+  OLYMGATE_LOGO_URL,
+  OMNARIS_BRAND_NAME,
+  normalizeHexColor,
+  parsePersonalAiPrefs,
+  serializePersonalAiPrefs,
+  validateAnyAgeOnboarding,
+  type AppearanceMode,
+} from '../utils/olymgateAiConfig';
+import {
+  SPATIAL_REALMS,
+  type Spatial3DPreferences,
+  type SpatialIntensity,
+  type SpatialRealmId,
+} from '../utils/spatial3dRules';
+import {
+  FOCUS_AUDIO_STORAGE_KEY,
+  FOCUS_SOUNDSCAPES,
+  parseFocusAudioPrefs,
+  serializeFocusAudioPrefs,
+  type FocusSoundscapeId,
+} from '../utils/focusSoundscapeRules';
+import {
+  playFocusSfx,
+  setWorkspaceSfxEnabledCache,
+  startStudySoundscape,
+  stopStudySoundscape,
+} from '../utils/focusSoundscapeEngine';
+import {
+  playOmnarisBirdsGatheredSound,
+  unlockOmnarisAudio,
+} from '../utils/omnarisAudioEngine';
+import {
+  APPEARANCE_STORAGE_KEY,
+  TASTE_SETUP_STORAGE_KEY,
+  parseLocalTasteSetup,
+  serializeLocalTasteSetup,
+  type AppStartDestination,
+} from '../utils/appLaunchRules';
+
+export interface TasteSetupCompletionPayload {
+  appearance: AppearanceMode;
+  accentHex: string;
+  startDestination: AppStartDestination;
+  spatial3DPrefs: Spatial3DPreferences;
+  sfxEnabled: boolean;
+}
 
 interface WhoAreYouModalProps {
-  profile: UserProfile;
-  onCompleted: () => void;
+  profile?: UserProfile;
+  isAuthenticated: boolean;
+  initialDisplayName?: string;
+  spatial3DPrefs: Spatial3DPreferences;
+  onChangeSpatial3DPrefs: (next: Spatial3DPreferences) => void;
+  onPreviewVisualTheme: (accentHex: string, appearance: AppearanceMode) => void;
+  onCompleted: (payload: TasteSetupCompletionPayload) => void;
   onCancel?: () => void;
 }
 
-const QUALIFICATION_PRESETS = [
-  'High School Student',
-  'Undergraduate (B.Tech / B.Sc / B.A)',
-  'Graduate (M.Sc / M.Tech / MBA)',
-  'Self-Taught Developer & Builder',
-  'Researcher / PhD Candidate',
-  'Working Professional',
-];
-
-const SKILL_SUGGESTIONS = [
-  'Python',
-  'TypeScript',
-  'AI & Prompt Engineering',
-  'Graphic Design',
-  'Public Speaking',
-  'Data Science',
-  'Robotics',
-  'Video Editing',
-  'Mathematics',
-  'Writing',
-];
-
-const ROLE_OPTIONS = [
-  { value: 'student', label: 'Student / Learner' },
-  { value: 'general_user', label: 'Explorer / General Member' },
-  { value: 'skill_provider', label: 'Skill Exchanger / Builder' },
-  { value: 'mentor', label: 'Mentor / Advisor' },
-  { value: 'expert', label: 'Domain Expert / Researcher' },
-  { value: 'organisation', label: 'Organisation / Educator' },
+const QUICK_INTERESTS = [
+  'Coding & Software',
+  'Science & Math',
+  'Design & Media',
+  'Business & Strategy',
+  'Research & Writing',
 ];
 
 export const WhoAreYouModal: React.FC<WhoAreYouModalProps> = ({
   profile,
+  isAuthenticated,
+  initialDisplayName = '',
+  spatial3DPrefs,
+  onChangeSpatial3DPrefs,
+  onPreviewVisualTheme,
   onCompleted,
   onCancel,
 }) => {
   const { apiFetch, refreshWorkspace } = useWorkspace();
+  const initialPrefs = parsePersonalAiPrefs(profile?.themePreset);
 
-  const initialName =
-    profile.fullName && !profile.fullName.startsWith('Member ') ? profile.fullName : '';
+  const initialLocalTaste = (() => {
+    if (typeof window === 'undefined') return parseLocalTasteSetup(null);
+    try {
+      return parseLocalTasteSetup(localStorage.getItem(TASTE_SETUP_STORAGE_KEY));
+    } catch {
+      return parseLocalTasteSetup(null);
+    }
+  })();
 
-  const [fullName, setFullName] = useState(initialName);
-  const [ageInput, setAgeInput] = useState(profile.age ? String(profile.age) : '');
-  const [qualifications, setQualifications] = useState(profile.qualifications || '');
-  const [role, setRole] = useState(profile.role || 'student');
-  const [country, setCountry] = useState(profile.country || 'Global');
-  const [guardianEmail, setGuardianEmail] = useState(profile.guardianEmail || '');
-  const [skillsToTeach, setSkillsToTeach] = useState<string[]>(profile.skillsToTeach || []);
-  const [skillsToLearn, setSkillsToLearn] = useState<string[]>(profile.skillsToLearn || []);
-  const [teachDraft, setTeachDraft] = useState('');
-  const [learnDraft, setLearnDraft] = useState('');
-  const [aboutDetails, setAboutDetails] = useState(profile.aboutDetails || profile.bio || '');
+  const initialFocusAudio = (() => {
+    if (typeof window === 'undefined') return parseFocusAudioPrefs(null);
+    try {
+      return parseFocusAudioPrefs(localStorage.getItem(FOCUS_AUDIO_STORAGE_KEY));
+    } catch {
+      return parseFocusAudioPrefs(null);
+    }
+  })();
+
+  const resolvedInitialName =
+    initialDisplayName.trim() ||
+    (profile?.fullName &&
+    !profile.fullName.startsWith('Member ') &&
+    profile.fullName !== 'Guest' &&
+    profile.fullName !== 'Offline Explorer'
+      ? profile.fullName
+      : initialLocalTaste.displayName || '');
+
+  // Step 1: Decide App Colors, Sounds & 3D (First!)
+  // Step 2: Quick Profile & Starting View (Direct into Omnaris AI or Home Menu)
+  const [step, setStep] = useState<1 | 2>(1);
+
+  const [appearance, setAppearance] = useState<AppearanceMode>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem(APPEARANCE_STORAGE_KEY);
+        if (saved === 'dark' || saved === 'light') return saved;
+      } catch {
+        // ignore
+      }
+    }
+    return initialPrefs.appearance;
+  });
+
+  const [accentHex, setAccentHex] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = normalizeHexColor(localStorage.getItem('olymgate_accent_hex_v1'));
+        if (saved) return saved;
+      } catch {
+        // ignore
+      }
+    }
+    return initialPrefs.accentHex;
+  });
+
+  const [sfxEnabled, setSfxEnabled] = useState<boolean>(initialFocusAudio.sfxEnabled);
+  const [soundscapeId, setSoundscapeId] = useState<FocusSoundscapeId>(
+    initialFocusAudio.activeSoundscapeId
+  );
+  const [previewingSoundscape, setPreviewingSoundscape] = useState(false);
+
+  const [startDestination, setStartDestination] = useState<AppStartDestination>(
+    initialLocalTaste.startDestination
+  );
+  const [fullName, setFullName] = useState<string>(resolvedInitialName);
+  const [ageInput, setAgeInput] = useState<string>(profile?.age ? String(profile.age) : '');
+  const [parentApproved, setParentApproved] = useState<boolean>(
+    Boolean(profile?.guardianConsentVerified)
+  );
+  const [guardianEmail, setGuardianEmail] = useState<string>(profile?.guardianEmail || '');
+  const [skills, setSkills] = useState<string[]>(
+    profile?.skillsToTeach?.length ? profile.skillsToTeach : []
+  );
+
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const parsedAge = useMemo(() => {
-    const n = Number(ageInput);
-    return Number.isInteger(n) && n >= 8 && n <= 110 ? n : null;
-  }, [ageInput]);
+  const parsedAge = Number(ageInput);
+  const isUnder18 =
+    ageInput.trim().length > 0 && Number.isInteger(parsedAge) && parsedAge >= 1 && parsedAge < 18;
 
-  const computedAgeTier = parsedAge ? deriveAgeTierFromAge(parsedAge) : 'adult_18_plus';
-  const needsGuardian = parsedAge !== null && requiresGuardianConsent(computedAgeTier);
+  // Live preview colors & theme immediately as user picks them
+  useEffect(() => {
+    onPreviewVisualTheme(accentHex, appearance);
+  }, [accentHex, appearance, onPreviewVisualTheme]);
 
-  const addSkill = (
-    value: string,
-    list: string[],
-    setList: React.Dispatch<React.SetStateAction<string[]>>,
-    clearInput?: () => void
-  ) => {
-    const clean = value.trim();
-    if (!clean) return;
-    if (!list.some((item) => item.toLowerCase() === clean.toLowerCase()) && list.length < 12) {
-      setList([...list, clean]);
+  // Stop any soundscape preview cleanly when leaving setup
+  useEffect(() => {
+    return () => {
+      stopStudySoundscape(150);
+    };
+  }, []);
+
+  const handleToggleSfx = (enabled: boolean) => {
+    unlockOmnarisAudio();
+    setSfxEnabled(enabled);
+    setWorkspaceSfxEnabledCache(enabled);
+    if (enabled) {
+      playFocusSfx('toggle', { force: true });
     }
-    clearInput?.();
   };
 
-  const removeSkill = (
-    value: string,
-    list: string[],
-    setList: React.Dispatch<React.SetStateAction<string[]>>
-  ) => {
-    setList(list.filter((item) => item !== value));
+  const handlePreviewBirds = () => {
+    unlockOmnarisAudio();
+    playOmnarisBirdsGatheredSound({ force: true, fromGesture: true, volume: 0.9 });
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSelectSoundscape = (id: FocusSoundscapeId) => {
+    unlockOmnarisAudio();
+    setSoundscapeId(id);
+    if (previewingSoundscape && id === soundscapeId) {
+      stopStudySoundscape(180);
+      setPreviewingSoundscape(false);
+    } else {
+      startStudySoundscape(id, 0.35);
+      setPreviewingSoundscape(true);
+    }
+  };
+
+  const handleToggleSpatial3D = (enabled: boolean) => {
+    onChangeSpatial3DPrefs({ ...spatial3DPrefs, enabled });
+  };
+
+  const handleSelectRealm = (realm: SpatialRealmId) => {
+    onChangeSpatial3DPrefs({ ...spatial3DPrefs, enabled: true, realm });
+  };
+
+  const handleSelectIntensity = (intensity: SpatialIntensity) => {
+    onChangeSpatial3DPrefs({ ...spatial3DPrefs, enabled: true, intensity });
+  };
+
+  const toggleSkill = (value: string) => {
+    if (skills.some((s) => s.toLowerCase() === value.toLowerCase())) {
+      setSkills(skills.filter((s) => s.toLowerCase() !== value.toLowerCase()));
+    } else if (skills.length < 6) {
+      setSkills([...skills, value]);
+    }
+  };
+
+  const handleFinishSetup = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    unlockOmnarisAudio();
+    stopStudySoundscape(120);
+    setPreviewingSoundscape(false);
 
-    const pendingTeach = teachDraft.trim()
-      ? Array.from(new Set([...skillsToTeach, teachDraft.trim()]))
-      : skillsToTeach;
-    const pendingLearn = learnDraft.trim()
-      ? Array.from(new Set([...skillsToLearn, learnDraft.trim()]))
-      : skillsToLearn;
-
-    const ageNum = Number(ageInput);
-    const validation = validateWhoAreYouPayload({
-      fullName,
-      age: ageNum,
-      qualifications,
-      skillsToTeach: pendingTeach,
-      skillsToLearn: pendingLearn,
-      aboutDetails,
-      guardianEmail: needsGuardian ? guardianEmail : null,
-    });
-
-    if (!validation.valid) {
-      setFormError(validation.error || 'Please complete all required details.');
-      return;
-    }
-
-    setSaving(true);
-    try {
-      await apiFetch('/api/profile', {
-        method: 'PUT',
-        body: JSON.stringify({
-          fullName: fullName.trim(),
-          age: ageNum,
-          ageTier: validation.ageTier,
-          guardianEmail: needsGuardian ? guardianEmail.trim() : null,
-          guardianConsentVerified: !needsGuardian ? true : Boolean(guardianEmail.trim()),
-          qualifications: qualifications.trim(),
-          role,
-          country: country.trim() || 'Global',
-          skillsToTeach: pendingTeach,
-          skillsToLearn: pendingLearn,
-          aboutDetails: aboutDetails.trim(),
-          bio: aboutDetails.trim().slice(0, 500),
-          onboardingCompleted: true,
-        }),
+    const trimmedName = fullName.trim();
+    if (isAuthenticated) {
+      const effectiveAge =
+        ageInput.trim().length > 0 ? parsedAge : profile?.age ?? 18;
+      const validation = validateAnyAgeOnboarding({
+        fullName: trimmedName || profile?.fullName || 'Explorer',
+        age: effectiveAge,
+        parentApproved: effectiveAge < 18 ? parentApproved : true,
+        skills,
+        careerGoal: profile?.qualifications || '',
+        aiName: OMNARIS_BRAND_NAME,
       });
-      await refreshWorkspace();
-      onCompleted();
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to save your profile right now.');
-    } finally {
-      setSaving(false);
+      if (!validation.valid) {
+        setFormError(validation.error || 'Please check your profile details.');
+        return;
+      }
     }
+
+    // Persist taste preferences immediately to localStorage
+    const nextFocusAudio = {
+      ...initialFocusAudio,
+      activeSoundscapeId: soundscapeId,
+      sfxEnabled,
+    };
+    setWorkspaceSfxEnabledCache(sfxEnabled);
+
+    try {
+      localStorage.setItem('olymgate_accent_hex_v1', accentHex);
+      localStorage.setItem(APPEARANCE_STORAGE_KEY, appearance);
+      localStorage.setItem(FOCUS_AUDIO_STORAGE_KEY, serializeFocusAudioPrefs(nextFocusAudio));
+      localStorage.setItem(
+        TASTE_SETUP_STORAGE_KEY,
+        serializeLocalTasteSetup({
+          completed: true,
+          startDestination,
+          displayName: trimmedName || undefined,
+        })
+      );
+    } catch {
+      // ignore storage quota restrictions
+    }
+
+    if (isAuthenticated && profile) {
+      const effectiveAge =
+        ageInput.trim().length > 0 && Number.isInteger(parsedAge)
+          ? parsedAge
+          : profile.age ?? 18;
+
+      const encodedThemePreset = serializePersonalAiPrefs({
+        aiName: OMNARIS_BRAND_NAME,
+        appearance,
+        accentHex,
+        voiceName: initialPrefs.voiceName,
+      });
+
+      setSaving(true);
+      try {
+        await apiFetch('/api/profile', {
+          method: 'PUT',
+          body: JSON.stringify({
+            fullName: trimmedName || profile.fullName || 'Explorer',
+            age: effectiveAge,
+            guardianEmail:
+              effectiveAge < 18 && guardianEmail.trim() ? guardianEmail.trim() : null,
+            guardianConsentVerified: effectiveAge < 18 ? parentApproved : true,
+            qualifications: profile.qualifications || 'Student & Builder',
+            skillsToTeach: skills,
+            interests: skills.length ? skills : profile.interests || [],
+            aboutDetails: profile.aboutDetails || OLYMGATE_BRAND_NAME,
+            themePreset: encodedThemePreset,
+            onboardingCompleted: true,
+          }),
+        });
+        await refreshWorkspace();
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : 'Unable to save setup. Please retry.');
+        setSaving(false);
+        return;
+      } finally {
+        setSaving(false);
+      }
+    }
+
+    onCompleted({
+      appearance,
+      accentHex,
+      startDestination,
+      spatial3DPrefs,
+      sfxEnabled,
+    });
   };
 
   return (
-    <div className="relative min-h-screen text-[#f5f7f2] flex flex-col overflow-x-hidden">
-      <Nature3DBackground />
-
-      <div className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-8 sm:py-12">
-        <div className="w-full max-w-3xl bg-[#071319]/92 border border-emerald-200/25 shadow-[0_24px_80px_rgba(0,0,0,0.65)] p-6 sm:p-9">
-          {/* Header */}
-          <div className="flex items-start justify-between gap-4 pb-6 border-b border-white/12">
-            <div>
-              <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-amber-300 flex items-center gap-2">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Welcome to OlymGate · Personal Identity Setup</span>
-              </p>
-              <h1 className="mt-2 font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
-                Who Are You?
-              </h1>
-              <p className="mt-1.5 text-sm text-emerald-50/75 max-w-xl">
-                Tell OlymGate about your name, age, skills, qualifications, and ambitions so your AI
-                Home Agent, skill matches, mentors, and opportunities fit you from day one.
-              </p>
-            </div>
-            {onCancel && (
-              <button
-                type="button"
-                onClick={onCancel}
-                aria-label="Close profile setup"
-                className="p-2 text-white/60 hover:text-white border border-white/15"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-
-          {/* Signed-in identity confirmation strip */}
-          <div className="mt-5 px-4 py-2.5 bg-emerald-950/70 border border-emerald-300/25 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-emerald-100/85">
-            <span className="inline-flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>
-                Signed in as{' '}
-                <strong className="text-white">
-                  {profile.phoneNumber ? profile.phoneNumber : profile.email}
-                </strong>
-              </span>
-            </span>
-            <span className="text-amber-300 uppercase tracking-[0.12em]">Step 2 of 2</span>
-          </div>
-
-          <form onSubmit={handleSubmit} className="mt-6 space-y-6">
-            {/* Row 1: Name, Age, Country */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
-              <div className="sm:col-span-6">
-                <label
-                  htmlFor="who-full-name"
-                  className="block font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-100/80 mb-1.5"
-                >
-                  Full Name *
-                </label>
-                <input
-                  id="who-full-name"
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="e.g., Priya Nair"
-                  className="w-full px-3.5 py-2.5 bg-[#0c1d26] border border-white/20 text-white placeholder:text-white/40 text-sm focus:outline-none focus:border-amber-300"
-                />
-              </div>
-
-              <div className="sm:col-span-3">
-                <label
-                  htmlFor="who-age"
-                  className="block font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-100/80 mb-1.5"
-                >
-                  Age *
-                </label>
-                <input
-                  id="who-age"
-                  type="number"
-                  min={8}
-                  max={110}
-                  required
-                  value={ageInput}
-                  onChange={(e) => setAgeInput(e.target.value)}
-                  placeholder="e.g., 20"
-                  className="w-full px-3.5 py-2.5 bg-[#0c1d26] border border-white/20 text-white placeholder:text-white/40 text-sm focus:outline-none focus:border-amber-300"
-                />
-              </div>
-
-              <div className="sm:col-span-3">
-                <label
-                  htmlFor="who-country"
-                  className="block font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-100/80 mb-1.5"
-                >
-                  Country
-                </label>
-                <input
-                  id="who-country"
-                  type="text"
-                  value={country}
-                  onChange={(e) => setCountry(e.target.value)}
-                  placeholder="e.g., India"
-                  className="w-full px-3.5 py-2.5 bg-[#0c1d26] border border-white/20 text-white placeholder:text-white/40 text-sm focus:outline-none focus:border-amber-300"
-                />
-              </div>
-            </div>
-
-            {/* Youth Safety Guardian Email when age < 18 */}
-            {needsGuardian && (
-              <div className="p-4 bg-amber-950/60 border border-amber-300/40 space-y-2.5">
-                <div className="flex items-center gap-2 text-amber-200 text-xs font-mono uppercase tracking-[0.12em]">
-                  <ShieldAlert className="w-4 h-4 shrink-0" />
-                  <span>Youth Safety Protection Active (Under 18)</span>
-                </div>
-                <p className="text-xs text-amber-100/80">
-                  OlymGate automatically blocks unrestricted adult-to-minor direct messages and
-                  records a parent/guardian contact email for youth learners.
-                </p>
-                <input
-                  id="who-guardian-email"
-                  type="email"
-                  required
-                  value={guardianEmail}
-                  onChange={(e) => setGuardianEmail(e.target.value)}
-                  placeholder="Parent or guardian email (e.g., parent@gmail.com)"
-                  className="w-full px-3.5 py-2 bg-[#0b1820] border border-amber-300/45 text-white placeholder:text-white/45 text-sm focus:outline-none focus:border-amber-200"
-                />
-              </div>
-            )}
-
-            {/* Row 2: Qualifications & Role */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
-              <div className="sm:col-span-7">
-                <label
-                  htmlFor="who-qualifications"
-                  className="block font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-100/80 mb-1.5"
-                >
-                  Qualifications &amp; Education *
-                </label>
-                <input
-                  id="who-qualifications"
-                  type="text"
-                  required
-                  value={qualifications}
-                  onChange={(e) => setQualifications(e.target.value)}
-                  placeholder="e.g., B.Tech Computer Science, Final Year"
-                  className="w-full px-3.5 py-2.5 bg-[#0c1d26] border border-white/20 text-white placeholder:text-white/40 text-sm focus:outline-none focus:border-amber-300"
-                />
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {QUALIFICATION_PRESETS.slice(0, 4).map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setQualifications(preset)}
-                      className="px-2 py-0.5 text-[11px] font-mono border border-white/15 bg-white/5 text-emerald-50/80 hover:border-amber-300 hover:text-amber-200 transition-colors"
-                    >
-                      {preset}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="sm:col-span-5">
-                <label
-                  htmlFor="who-role"
-                  className="block font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-100/80 mb-1.5"
-                >
-                  Your Role on OlymGate
-                </label>
-                <select
-                  id="who-role"
-                  value={role}
-                  onChange={(e) => setRole(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-[#0c1d26] border border-white/20 text-white text-sm focus:outline-none focus:border-amber-300"
-                >
-                  {ROLE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value} className="bg-[#0c1d26] text-white">
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Row 3: Skills You Have & Skills You Want to Learn */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div>
-                <label
-                  htmlFor="who-skill-teach"
-                  className="block font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-100/80 mb-1.5"
-                >
-                  Your Skills (Can Use / Share) *
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    id="who-skill-teach"
-                    type="text"
-                    value={teachDraft}
-                    onChange={(e) => setTeachDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        addSkill(teachDraft, skillsToTeach, setSkillsToTeach, () => setTeachDraft(''));
-                      }
-                    }}
-                    placeholder="Add skill (e.g., Python)"
-                    className="flex-1 min-w-0 px-3 py-2 bg-[#0c1d26] border border-white/20 text-white placeholder:text-white/40 text-sm focus:outline-none focus:border-amber-300"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      addSkill(teachDraft, skillsToTeach, setSkillsToTeach, () => setTeachDraft(''))
-                    }
-                    className="px-3 py-2 bg-emerald-500/20 border border-emerald-300/40 text-emerald-100 hover:bg-emerald-500/35 inline-flex items-center gap-1 text-xs font-mono uppercase"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Add
-                  </button>
-                </div>
-                {skillsToTeach.length > 0 && (
-                  <div className="mt-2.5 flex flex-wrap gap-1.5">
-                    {skillsToTeach.map((skill) => (
-                      <span
-                        key={skill}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-500/20 border border-emerald-300/45 text-xs text-emerald-100"
-                      >
-                        {skill}
-                        <button
-                          type="button"
-                          onClick={() => removeSkill(skill, skillsToTeach, setSkillsToTeach)}
-                          aria-label={`Remove ${skill}`}
-                          className="text-emerald-200/70 hover:text-white"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {SKILL_SUGGESTIONS.slice(0, 5).map((s) => (
-                    <button
-                      key={`t-${s}`}
-                      type="button"
-                      onClick={() => addSkill(s, skillsToTeach, setSkillsToTeach)}
-                      className="px-2 py-0.5 text-[11px] font-mono border border-white/12 text-white/65 hover:border-emerald-300 hover:text-emerald-200"
-                    >
-                      + {s}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="who-skill-learn"
-                  className="block font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-100/80 mb-1.5"
-                >
-                  Skills You Want to Learn
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    id="who-skill-learn"
-                    type="text"
-                    value={learnDraft}
-                    onChange={(e) => setLearnDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        addSkill(learnDraft, skillsToLearn, setSkillsToLearn, () => setLearnDraft(''));
-                      }
-                    }}
-                    placeholder="Add skill (e.g., Graphic Design)"
-                    className="flex-1 min-w-0 px-3 py-2 bg-[#0c1d26] border border-white/20 text-white placeholder:text-white/40 text-sm focus:outline-none focus:border-amber-300"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      addSkill(learnDraft, skillsToLearn, setSkillsToLearn, () => setLearnDraft(''))
-                    }
-                    className="px-3 py-2 bg-amber-400/20 border border-amber-300/45 text-amber-100 hover:bg-amber-400/35 inline-flex items-center gap-1 text-xs font-mono uppercase"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Add
-                  </button>
-                </div>
-                {skillsToLearn.length > 0 && (
-                  <div className="mt-2.5 flex flex-wrap gap-1.5">
-                    {skillsToLearn.map((skill) => (
-                      <span
-                        key={skill}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-400/20 border border-amber-300/45 text-xs text-amber-100"
-                      >
-                        {skill}
-                        <button
-                          type="button"
-                          onClick={() => removeSkill(skill, skillsToLearn, setSkillsToLearn)}
-                          aria-label={`Remove ${skill}`}
-                          className="text-amber-200/70 hover:text-white"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {SKILL_SUGGESTIONS.slice(5).map((s) => (
-                    <button
-                      key={`l-${s}`}
-                      type="button"
-                      onClick={() => addSkill(s, skillsToLearn, setSkillsToLearn)}
-                      className="px-2 py-0.5 text-[11px] font-mono border border-white/12 text-white/65 hover:border-amber-300 hover:text-amber-200"
-                    >
-                      + {s}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Row 4: About You */}
-            <div>
-              <label
-                htmlFor="who-about"
-                className="block font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-100/80 mb-1.5"
-              >
-                About You &amp; Your Ambitions *
-              </label>
-              <textarea
-                id="who-about"
-                rows={3}
-                required
-                value={aboutDetails}
-                onChange={(e) => setAboutDetails(e.target.value)}
-                placeholder="Share a little about who you are, what projects excite you, and what you want to learn or build on OlymGate..."
-                className="w-full px-3.5 py-2.5 bg-[#0c1d26] border border-white/20 text-white placeholder:text-white/40 text-sm focus:outline-none focus:border-amber-300 resize-none"
-              />
-            </div>
-
-            {formError && (
-              <div className="px-4 py-3 bg-rose-950/75 border border-rose-400/50 text-xs font-mono text-rose-200">
-                {formError}
-              </div>
-            )}
-
-            <div className="pt-2 flex flex-wrap items-center justify-between gap-4 border-t border-white/12">
-              <span className="inline-flex items-center gap-2 text-xs font-mono text-emerald-100/70">
-                <Award className="w-4 h-4 text-amber-300" />
-                <span>Saved securely to your OlymGate Passport</span>
-              </span>
-
-              <button
-                type="submit"
-                disabled={saving}
-                className="px-6 py-3 bg-amber-400 hover:bg-amber-300 text-[#071319] font-mono text-xs font-bold uppercase tracking-[0.14em] inline-flex items-center gap-2 transition-colors disabled:opacity-60"
-              >
-                {saving ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Saving Profile...</span>
-                  </>
-                ) : (
-                  <>
-                    <UserCheck className="w-4 h-4" />
-                    <span>Save &amp; Enter OlymGate</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
-              </button>
-            </div>
-          </form>
+    <div
+      data-appearance={appearance}
+      className="min-h-screen w-full bg-[var(--og-bg)] text-[var(--og-text)] flex flex-col justify-between"
+    >
+      {/* Clean Minimal Setup Top Bar */}
+      <header className="px-5 sm:px-8 py-3 flex items-center justify-between gap-4 border-b border-[var(--og-border)] bg-[var(--og-bg-solid)]/90">
+        <div className="flex items-center gap-2.5 shrink-0">
+          <img
+            src={OLYMGATE_LOGO_URL}
+            alt="OlymGate logo"
+            className="w-7 h-7 rounded-full object-cover"
+          />
+          <span className="font-display text-base font-bold tracking-tight text-[var(--og-text-strong)] whitespace-nowrap">
+            {OLYMGATE_BRAND_NAME}
+          </span>
         </div>
-      </div>
+
+        <div className="flex items-center gap-3">
+          <span className="text-xs font-mono tabular-nums text-[var(--og-muted)]">
+            Setup {step} / 2
+          </span>
+          {onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              aria-label="Close taste setup"
+              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-full hover:bg-[var(--og-surface-2)] text-[var(--og-muted)] hover:text-[var(--og-text-strong)] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </header>
+
+      <main className="flex-1 flex items-center justify-center px-4 sm:px-6 py-4">
+        <form
+          onSubmit={handleFinishSetup}
+          className="w-full max-w-2xl rounded-3xl bg-[var(--og-surface)] border border-[var(--og-border-strong)] p-5 sm:p-6 space-y-4 shadow-2xl"
+        >
+          {step === 1 && (
+            <div className="space-y-4">
+              <div>
+                <h1 className="font-display text-xl sm:text-2xl font-bold text-[var(--og-text-strong)]">
+                  Set your app taste
+                </h1>
+                <p className="mt-0.5 text-xs sm:text-sm text-[var(--og-muted)]">
+                  Pick your colors, sounds, and 3D world once — {OLYMGATE_BRAND_NAME} opens directly to your setup every time.
+                </p>
+              </div>
+
+              {/* 1. App Theme & Accent Colors */}
+              <section className="space-y-2.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[var(--og-text-strong)]">
+                  <Palette className="w-4 h-4" style={{ color: accentHex }} />
+                  <span>App Theme &amp; Colors</span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={appearance === 'dark'}
+                    onClick={() => setAppearance('dark')}
+                    className={`min-h-[42px] px-3.5 py-2 rounded-xl border flex items-center justify-center gap-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      appearance === 'dark'
+                        ? 'border-[var(--og-accent)] bg-[var(--og-surface-2)] text-[var(--og-text-strong)]'
+                        : 'border-[var(--og-border)] bg-[var(--og-bg-solid)]/60 text-[var(--og-muted)] hover:text-[var(--og-text-strong)]'
+                    }`}
+                  >
+                    <Moon className="w-4 h-4" />
+                    <span>Dark Mode</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={appearance === 'light'}
+                    onClick={() => setAppearance('light')}
+                    className={`min-h-[42px] px-3.5 py-2 rounded-xl border flex items-center justify-center gap-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      appearance === 'light'
+                        ? 'border-[var(--og-accent)] bg-[var(--og-surface-2)] text-[var(--og-text-strong)]'
+                        : 'border-[var(--og-border)] bg-[var(--og-bg-solid)]/60 text-[var(--og-muted)] hover:text-[var(--og-text-strong)]'
+                    }`}
+                  >
+                    <Sun className="w-4 h-4" />
+                    <span>Light Mode</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  {ACCENT_PRESETS.map((c) => {
+                    const selected = accentHex.toLowerCase() === c.hex.toLowerCase();
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setAccentHex(c.hex)}
+                        aria-label={`Select accent color ${c.label}`}
+                        aria-pressed={selected}
+                        className={`w-8 h-8 rounded-full cursor-pointer transition-transform ${
+                          selected
+                            ? 'scale-110 ring-2 ring-[var(--og-text-strong)] ring-offset-2 ring-offset-[var(--og-surface)]'
+                            : 'opacity-85 hover:opacity-100'
+                        }`}
+                        style={{ backgroundColor: c.hex }}
+                      />
+                    );
+                  })}
+                  <label
+                    className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-full border border-[var(--og-border-strong)] bg-[var(--og-bg-solid)]/70 text-xs font-medium text-[var(--og-text)] cursor-pointer"
+                    title="Pick custom accent color"
+                  >
+                    <input
+                      type="color"
+                      aria-label="Custom accent color"
+                      value={accentHex}
+                      onChange={(e) => {
+                        const normalized = normalizeHexColor(e.target.value);
+                        if (normalized) setAccentHex(normalized);
+                      }}
+                      className="w-4 h-4 rounded cursor-pointer border-0 bg-transparent p-0"
+                    />
+                    <span>Custom</span>
+                  </label>
+                </div>
+              </section>
+
+              {/* 2. Sounds & Omnaris Birds Gathered Audio */}
+              <section className="space-y-2.5 pt-3 border-t border-[var(--og-border)]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[var(--og-text-strong)]">
+                    <Headphones className="w-4 h-4" style={{ color: accentHex }} />
+                    <span>Sounds &amp; Omnaris Birds Audio</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handlePreviewBirds}
+                    className="min-h-[34px] px-3 py-1 rounded-lg bg-[var(--og-surface-2)] hover:bg-[var(--og-surface-hover)] border border-[var(--og-border)] text-xs font-medium text-[var(--og-text-strong)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" style={{ color: accentHex }} />
+                    <span>Preview Birds Sound</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={sfxEnabled}
+                    onClick={() => handleToggleSfx(true)}
+                    className={`min-h-[40px] px-3 py-1.5 rounded-xl border flex items-center justify-center gap-2 text-xs sm:text-sm font-medium cursor-pointer whitespace-nowrap ${
+                      sfxEnabled
+                        ? 'border-[var(--og-accent)] bg-[var(--og-surface-2)] text-[var(--og-text-strong)]'
+                        : 'border-[var(--og-border)] bg-[var(--og-bg-solid)]/60 text-[var(--og-muted)]'
+                    }`}
+                  >
+                    <Volume2 className="w-4 h-4" />
+                    <span>Birds &amp; SFX On</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={!sfxEnabled}
+                    onClick={() => handleToggleSfx(false)}
+                    className={`min-h-[40px] px-3 py-1.5 rounded-xl border flex items-center justify-center gap-2 text-xs sm:text-sm font-medium cursor-pointer whitespace-nowrap ${
+                      !sfxEnabled
+                        ? 'border-[var(--og-accent)] bg-[var(--og-surface-2)] text-[var(--og-text-strong)]'
+                        : 'border-[var(--og-border)] bg-[var(--og-bg-solid)]/60 text-[var(--og-muted)]'
+                    }`}
+                  >
+                    <VolumeX className="w-4 h-4" />
+                    <span>Silent Mode</span>
+                  </button>
+                </div>
+
+                <div>
+                  <p className="text-[11px] text-[var(--og-muted)] mb-1.5">
+                    Default Study Soundscape (tap to preview)
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                    {FOCUS_SOUNDSCAPES.map((sc) => {
+                      const active = soundscapeId === sc.id;
+                      return (
+                        <button
+                          key={sc.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => handleSelectSoundscape(sc.id)}
+                          className={`min-h-[42px] px-2.5 py-1.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'border-[var(--og-accent)] bg-[var(--og-surface-2)] text-[var(--og-text-strong)]'
+                              : 'border-[var(--og-border)] bg-[var(--og-bg-solid)]/60 text-[var(--og-muted)] hover:text-[var(--og-text-strong)]'
+                          }`}
+                        >
+                          <div className="text-xs font-semibold truncate">{sc.label}</div>
+                          <div className="text-[11px] opacity-75 truncate">{sc.subtitle}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+
+              {/* 3. 3D Experience & World */}
+              <section className="space-y-2.5 pt-3 border-t border-[var(--og-border)]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[var(--og-text-strong)]">
+                    <Box className="w-4 h-4" style={{ color: accentHex }} />
+                    <span>3D Spatial Experience</span>
+                  </div>
+
+                  <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--og-bg-solid)]/80 border border-[var(--og-border)]">
+                    <button
+                      type="button"
+                      aria-pressed={spatial3DPrefs.enabled}
+                      onClick={() => handleToggleSpatial3D(true)}
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                        spatial3DPrefs.enabled
+                          ? 'text-white'
+                          : 'text-[var(--og-muted)] hover:text-[var(--og-text-strong)]'
+                      }`}
+                      style={spatial3DPrefs.enabled ? { backgroundColor: accentHex } : undefined}
+                    >
+                      3D On
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={!spatial3DPrefs.enabled}
+                      onClick={() => handleToggleSpatial3D(false)}
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                        !spatial3DPrefs.enabled
+                          ? 'bg-[var(--og-surface-2)] text-[var(--og-text-strong)]'
+                          : 'text-[var(--og-muted)] hover:text-[var(--og-text-strong)]'
+                      }`}
+                    >
+                      2D Clean
+                    </button>
+                  </div>
+                </div>
+
+                {spatial3DPrefs.enabled && (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                      {SPATIAL_REALMS.map((realm) => {
+                        const active = spatial3DPrefs.realm === realm.id;
+                        return (
+                          <button
+                            key={realm.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => handleSelectRealm(realm.id)}
+                            className={`min-h-[42px] px-2.5 py-1.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                              active
+                                ? 'border-[var(--og-accent)] bg-[var(--og-surface-2)] text-[var(--og-text-strong)]'
+                                : 'border-[var(--og-border)] bg-[var(--og-bg-solid)]/60 text-[var(--og-muted)] hover:text-[var(--og-text-strong)]'
+                            }`}
+                          >
+                            <div className="text-xs font-semibold truncate">{realm.label}</div>
+                            <div className="text-[11px] opacity-75 truncate">{realm.subtitle}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-xs text-[var(--og-muted)]">3D Motion Speed</span>
+                      <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--og-bg-solid)]/80 border border-[var(--og-border)]">
+                        {(['subtle', 'immersive', 'hyper'] as SpatialIntensity[]).map((lvl) => (
+                          <button
+                            key={lvl}
+                            type="button"
+                            aria-pressed={spatial3DPrefs.intensity === lvl}
+                            onClick={() => handleSelectIntensity(lvl)}
+                            className={`px-3 py-1 rounded-lg text-xs font-medium capitalize cursor-pointer whitespace-nowrap ${
+                              spatial3DPrefs.intensity === lvl
+                                ? 'bg-[var(--og-surface-2)] text-[var(--og-text-strong)]'
+                                : 'text-[var(--og-muted)] hover:text-[var(--og-text-strong)]'
+                            }`}
+                          >
+                            {lvl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopStudySoundscape(150);
+                    setPreviewingSoundscape(false);
+                    setStep(2);
+                  }}
+                  className="min-h-[44px] inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold text-white cursor-pointer whitespace-nowrap transition-transform active:scale-[0.98]"
+                  style={{ backgroundColor: accentHex }}
+                >
+                  <span>Next: Start View</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="space-y-6">
+              <div>
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--og-text-strong)]">
+                  Almost ready
+                </h1>
+                <p className="mt-1 text-sm text-[var(--og-muted)]">
+                  Choose where {OLYMGATE_BRAND_NAME} opens directly every time you launch.
+                </p>
+              </div>
+
+              {/* Starting Screen Preference: Direct AI or Home Menu */}
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-[var(--og-text-strong)]">
+                  Open directly into
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    aria-pressed={startDestination === 'ai'}
+                    onClick={() => setStartDestination('ai')}
+                    className={`min-h-[56px] p-3.5 rounded-2xl border text-left flex items-center gap-3 cursor-pointer ${
+                      startDestination === 'ai'
+                        ? 'border-[var(--og-accent)] bg-[var(--og-surface-2)] text-[var(--og-text-strong)]'
+                        : 'border-[var(--og-border)] bg-[var(--og-bg-solid)]/60 text-[var(--og-muted)]'
+                    }`}
+                  >
+                    <Sparkles className="w-5 h-5 shrink-0" style={{ color: accentHex }} />
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-[var(--og-text-strong)]">
+                        {OMNARIS_BRAND_NAME} AI
+                      </div>
+                      <div className="text-xs text-[var(--og-muted)] truncate">
+                        Chat &amp; Voice ready immediately
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-pressed={startDestination === 'home'}
+                    onClick={() => setStartDestination('home')}
+                    className={`min-h-[56px] p-3.5 rounded-2xl border text-left flex items-center gap-3 cursor-pointer ${
+                      startDestination === 'home'
+                        ? 'border-[var(--og-accent)] bg-[var(--og-surface-2)] text-[var(--og-text-strong)]'
+                        : 'border-[var(--og-border)] bg-[var(--og-bg-solid)]/60 text-[var(--og-muted)]'
+                    }`}
+                  >
+                    <LayoutGrid className="w-5 h-5 shrink-0" style={{ color: accentHex }} />
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-[var(--og-text-strong)]">
+                        Home &amp; All Menus
+                      </div>
+                      <div className="text-xs text-[var(--og-muted)] truncate">
+                        Ecosystem hub &amp; workspaces
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              {/* Compact Name & Age */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <div className="sm:col-span-8">
+                  <label
+                    htmlFor="taste-name"
+                    className="block text-xs font-medium text-[var(--og-muted)] mb-1.5"
+                  >
+                    Your Name
+                  </label>
+                  <input
+                    id="taste-name"
+                    type="text"
+                    required={isAuthenticated}
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="What should Omnaris call you?"
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--og-bg-solid)] border border-[var(--og-border-strong)] text-sm text-[var(--og-text-strong)] placeholder:text-[var(--og-muted)] focus:outline-none focus:border-[var(--og-accent)]"
+                  />
+                </div>
+                <div className="sm:col-span-4">
+                  <label
+                    htmlFor="taste-age"
+                    className="block text-xs font-medium text-[var(--og-muted)] mb-1.5"
+                  >
+                    Age {isAuthenticated ? '' : '(optional)'}
+                  </label>
+                  <input
+                    id="taste-age"
+                    type="number"
+                    min={1}
+                    max={120}
+                    required={isAuthenticated}
+                    value={ageInput}
+                    onChange={(e) => setAgeInput(e.target.value)}
+                    placeholder="Any age"
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--og-bg-solid)] border border-[var(--og-border-strong)] text-sm text-[var(--og-text-strong)] placeholder:text-[var(--og-muted)] focus:outline-none focus:border-[var(--og-accent)]"
+                  />
+                </div>
+              </div>
+
+              {isUnder18 && (
+                <div className="p-4 rounded-2xl bg-[var(--og-bg-solid)] border border-[var(--og-border)] space-y-3">
+                  <label className="flex items-start gap-2.5 cursor-pointer text-sm text-[var(--og-text)]">
+                    <input
+                      type="checkbox"
+                      checked={parentApproved}
+                      onChange={(e) => setParentApproved(e.target.checked)}
+                      className="mt-1 w-4 h-4 accent-orange-500 cursor-pointer"
+                    />
+                    <span>My parent or guardian approves my access to {OLYMGATE_BRAND_NAME}.</span>
+                  </label>
+                  <input
+                    id="taste-parent-email"
+                    type="email"
+                    value={guardianEmail}
+                    onChange={(e) => setGuardianEmail(e.target.value)}
+                    placeholder="Parent / guardian email (optional)"
+                    className="w-full px-3.5 py-2 rounded-xl bg-[var(--og-surface)] border border-[var(--og-border)] text-sm text-[var(--og-text-strong)] focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {/* Quick Focus Topics */}
+              <div>
+                <p className="text-xs font-medium text-[var(--og-muted)] mb-2">
+                  Focus areas (optional)
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {QUICK_INTERESTS.map((item) => {
+                    const active = skills.some((s) => s.toLowerCase() === item.toLowerCase());
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleSkill(item)}
+                        className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'text-white border-transparent'
+                            : 'bg-[var(--og-bg-solid)]/70 border-[var(--og-border)] text-[var(--og-text)] hover:border-[var(--og-border-strong)]'
+                        }`}
+                        style={active ? { backgroundColor: accentHex } : undefined}
+                      >
+                        {item}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  className="min-h-[44px] px-3 inline-flex items-center gap-1.5 text-sm text-[var(--og-muted)] hover:text-[var(--og-text-strong)] cursor-pointer whitespace-nowrap"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>Back</span>
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="min-h-[46px] inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold text-white disabled:opacity-50 cursor-pointer whitespace-nowrap shadow-lg transition-transform active:scale-[0.98]"
+                  style={{ backgroundColor: accentHex }}
+                >
+                  {saving ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Opening...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-4 h-4" />
+                      <span>Finish &amp; Open {OLYMGATE_BRAND_NAME}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {formError && (
+            <p role="alert" className="text-xs font-medium text-rose-400">
+              {formError}
+            </p>
+          )}
+        </form>
+      </main>
+
+      <div className="h-4" aria-hidden="true" />
     </div>
   );
 };

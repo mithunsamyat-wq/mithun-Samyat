@@ -1,715 +1,669 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
-  Brain,
   CheckCircle2,
-  Compass,
-  Eye,
-  EyeOff,
-  KeyRound,
   Loader2,
   Mail,
-  Mic,
   Phone,
-  Repeat,
-  Send,
+  RotateCw,
   Sparkles,
-  UserCheck,
+  UserPlus,
+  LogIn,
 } from 'lucide-react';
-import { Nature3DBackground } from './Nature3DBackground';
 import { useWorkspace, type OtpRequestResponse } from '../context/WorkspaceContext';
-import type { UserProfile, WorkspaceSection } from '../types/olymgate';
+import type { UserProfile } from '../types/olymgate';
 import type { OtpChannel } from '../utils/ecosystemRules';
+import {
+  OLYMGATE_ATTRIBUTION,
+  OLYMGATE_BRAND_NAME,
+  OLYMGATE_LOGO_URL,
+  OMNARIS_BRAND_NAME,
+  OMNARIS_TAGLINE,
+  type AppearanceMode,
+} from '../utils/olymgateAiConfig';
+import { OmnarisLogo } from './OmnarisLogo';
+import { unlockOmnarisAudio } from '../utils/omnarisAudioEngine';
 
 interface LandingPageProps {
-  onEnterWorkspace: (section?: WorkspaceSection) => void;
-  onAuthenticated: (profile: UserProfile) => void;
-  onOpenWhoAreYou: () => void;
-  isAuthenticated: boolean;
-  profile?: UserProfile;
-  customLogoUrl?: string | null;
+  onContinueToSetup: (draftName?: string) => void;
+  onAuthenticated: (profile: UserProfile, draftName?: string) => void;
+  appearance: AppearanceMode;
+  accentHex: string;
 }
 
-const HOME_AGENT_PROMPTS = [
-  'Build me a 4-week study plan for Python & AI',
-  'How do I swap my skills with peers on OlymGate?',
-  'Which scholarships and hackathons are open right now?',
-];
+type CardFace = 'login' | 'signup';
 
 export const LandingPage: React.FC<LandingPageProps> = ({
-  onEnterWorkspace,
+  onContinueToSetup,
   onAuthenticated,
-  onOpenWhoAreYou,
-  isAuthenticated,
-  profile,
-  customLogoUrl,
+  accentHex,
 }) => {
-  const { signInWithGoogle, requestOtp, verifyOtp, signOut, authBusy, authError, apiFetch } =
+  const { signInWithGoogle, requestOtp, verifyOtp, authBusy, authError, apiFetch } =
     useWorkspace();
 
-  const [zenMode, setZenMode] = useState(false);
-  const [authTab, setAuthTab] = useState<'otp' | 'gmail'>('otp');
-  const [otpChannel, setOtpChannel] = useState<OtpChannel>('phone');
+  const [face, setFace] = useState<CardFace>('login');
+  const [forgotMode, setForgotMode] = useState(false);
+  const [channel, setChannel] = useState<OtpChannel>('email');
   const [identifier, setIdentifier] = useState('');
+  const [signupName, setSignupName] = useState('');
   const [otpChallenge, setOtpChallenge] = useState<OtpRequestResponse | null>(null);
   const [otpCode, setOtpCode] = useState('');
-  const [localAuthError, setLocalAuthError] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
+  const [tilt, setTilt] = useState<{ rx: number; ry: number }>({ rx: 0, ry: 0 });
+  const [heroSpin, setHeroSpin] = useState(0);
 
-  // Interactive Home Agent state
-  const [agentInput, setAgentInput] = useState('');
-  const [agentLoading, setAgentLoading] = useState(false);
-  const [agentReply, setAgentReply] = useState<{ question: string; answer: string } | null>(null);
-  const [agentError, setAgentError] = useState<string | null>(null);
+  const flipTo = (nextFace: CardFace) => {
+    unlockOmnarisAudio();
+    setFace(nextFace);
+    setForgotMode(false);
+    setOtpChallenge(null);
+    setOtpCode('');
+    setLocalError(null);
+    setRecoveryNotice(null);
+  };
 
-  const greeting = useMemo(() => {
-    const hour = new Date().getHours();
-    if (hour < 12) return 'Good morning';
-    if (hour < 18) return 'Good afternoon';
-    return 'Good evening';
-  }, []);
+  const openForgot = () => {
+    setFace('login');
+    setForgotMode(true);
+    setOtpChallenge(null);
+    setOtpCode('');
+    setLocalError(null);
+    setRecoveryNotice(null);
+  };
 
-  // Keyboard shortcut H to toggle unobstructed 3D Nature View (when not typing)
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isTyping =
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable);
-      if (!isTyping && (e.key === 'h' || e.key === 'H')) {
-        setZenMode((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  const handleCardMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const px = (e.clientX - rect.left) / rect.width - 0.5;
+    const py = (e.clientY - rect.top) / rect.height - 0.5;
+    setTilt({
+      rx: Number((-py * 8).toFixed(2)),
+      ry: Number((px * 9).toFixed(2)),
+    });
+  };
 
-  const handleAskHomeAgent = async (questionText?: string) => {
-    const query = (questionText ?? agentInput).trim();
-    if (!query || agentLoading) return;
-    setAgentLoading(true);
-    setAgentError(null);
-    if (!questionText) setAgentInput('');
-    try {
-      const res = await apiFetch<{ text: string }>('/api/ai/chat', {
-        method: 'POST',
-        body: JSON.stringify({
-          prompt: query,
-          mode: 'clarity',
-          learningLevel: profile?.learningLevel || 'intermediate',
-        }),
-      });
-      setAgentReply({ question: query, answer: res.text });
-    } catch (err) {
-      setAgentError(err instanceof Error ? err.message : 'Home Agent is temporarily busy.');
-    } finally {
-      setAgentLoading(false);
-    }
+  const handleCardMouseLeave = () => {
+    setTilt({ rx: 0, ry: 0 });
   };
 
   const handleGoogleSignIn = async () => {
-    setLocalAuthError(null);
+    unlockOmnarisAudio();
+    setLocalError(null);
     const signedProfile = await signInWithGoogle();
     if (signedProfile) {
-      onAuthenticated(signedProfile);
+      onAuthenticated(signedProfile, signupName.trim() || undefined);
     }
   };
 
-  const handleSendOtp = async (e: React.FormEvent) => {
+  const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLocalAuthError(null);
+    unlockOmnarisAudio();
+    setLocalError(null);
+    setRecoveryNotice(null);
+
+    const trimmed = identifier.trim();
+    if (!trimmed) {
+      setLocalError(
+        channel === 'email'
+          ? 'Please enter your email address.'
+          : 'Please enter your mobile number.'
+      );
+      return;
+    }
+
     try {
-      const res = await requestOtp(identifier, otpChannel);
-      setOtpChallenge(res);
+      if (forgotMode) {
+        const res = await apiFetch<OtpRequestResponse & { message?: string }>(
+          '/api/auth/forgot-password',
+          {
+            method: 'POST',
+            body: JSON.stringify({ identifier: trimmed, channel }),
+          }
+        );
+        setOtpChallenge(res);
+        setRecoveryNotice(
+          res.message || 'Recovery code generated. Enter it below to sign back in.'
+        );
+      } else {
+        const res = await requestOtp(trimmed, channel);
+        setOtpChallenge(res);
+      }
       setOtpCode('');
     } catch (err) {
-      setLocalAuthError(err instanceof Error ? err.message : 'Could not send OTP.');
+      setLocalError(err instanceof Error ? err.message : 'Unable to send verification code.');
     }
   };
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!otpChallenge) return;
-    setLocalAuthError(null);
+    unlockOmnarisAudio();
+    setLocalError(null);
     try {
       const signedProfile = await verifyOtp(otpChallenge.challengeId, otpCode);
       setOtpChallenge(null);
       setOtpCode('');
-      onAuthenticated(signedProfile);
+      onAuthenticated(signedProfile, signupName.trim() || undefined);
     } catch (err) {
-      setLocalAuthError(err instanceof Error ? err.message : 'Invalid verification code.');
+      setLocalError(err instanceof Error ? err.message : 'Invalid verification code.');
     }
   };
 
-  const combinedAuthError = localAuthError || authError;
+  const combinedError = localError || authError;
+
+  const renderChannelToggle = () => (
+    <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[var(--og-bg)]/85 border border-[var(--og-border)]">
+      <button
+        type="button"
+        onClick={() => {
+          setChannel('email');
+          setIdentifier('');
+          setLocalError(null);
+        }}
+        className={`py-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+          channel === 'email'
+            ? 'bg-[var(--og-surface-2)] text-[var(--og-text-strong)] shadow-sm'
+            : 'text-[var(--og-muted)] hover:text-[var(--og-text)]'
+        }`}
+      >
+        <Mail className="w-3.5 h-3.5" />
+        <span>Email / Gmail</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setChannel('phone');
+          setIdentifier('');
+          setLocalError(null);
+        }}
+        className={`py-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+          channel === 'phone'
+            ? 'bg-[var(--og-surface-2)] text-[var(--og-text-strong)] shadow-sm'
+            : 'text-[var(--og-muted)] hover:text-[var(--og-text)]'
+        }`}
+      >
+        <Phone className="w-3.5 h-3.5" />
+        <span>Phone Number</span>
+      </button>
+    </div>
+  );
+
+  const renderOtpVerifyForm = (ctaLabel: string) => (
+    <form onSubmit={handleVerifyOtp} className="space-y-4">
+      {recoveryNotice && <p className="text-xs text-[var(--og-text)]">{recoveryNotice}</p>}
+
+      {otpChallenge && (
+        <div className="p-3 rounded-xl bg-[var(--og-bg)]/90 border border-[var(--og-border-strong)] flex items-center justify-between gap-2 text-xs">
+          <span className="text-[var(--og-muted)] truncate">
+            Code for{' '}
+            <strong className="text-[var(--og-text-strong)]">
+              {otpChallenge.normalizedIdentifier}
+            </strong>
+            :{' '}
+            <span className="font-mono font-bold text-[var(--og-text-strong)] tracking-widest">
+              {otpChallenge.previewCode}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setOtpCode(otpChallenge.previewCode)}
+            className="font-semibold underline cursor-pointer shrink-0"
+            style={{ color: accentHex }}
+          >
+            Auto-Fill
+          </button>
+        </div>
+      )}
+
+      <div>
+        <label
+          htmlFor={`auth-otp-${face}`}
+          className="block text-xs font-medium text-[var(--og-muted)] mb-1.5"
+        >
+          6-Digit Verification Code
+        </label>
+        <input
+          id={`auth-otp-${face}`}
+          type="text"
+          inputMode="numeric"
+          maxLength={6}
+          required
+          autoFocus
+          value={otpCode}
+          onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          placeholder="000000"
+          className="w-full px-4 py-2.5 rounded-xl bg-[var(--og-bg)]/90 border border-[var(--og-border-strong)] text-lg font-mono tracking-[0.35em] text-center text-[var(--og-text-strong)] focus:outline-none focus:border-[var(--og-accent)]"
+        />
+      </div>
+
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            setOtpChallenge(null);
+            setOtpCode('');
+          }}
+          className="px-3.5 py-2.5 rounded-xl text-xs font-medium bg-[var(--og-surface-2)] hover:bg-[var(--og-surface-hover)] text-[var(--og-text)] cursor-pointer whitespace-nowrap"
+        >
+          Back
+        </button>
+        <button
+          type="submit"
+          disabled={authBusy || otpCode.length !== 6}
+          className="flex-1 py-2.5 px-4 rounded-xl text-sm font-semibold text-white inline-flex items-center justify-center gap-2 transition-all hover:brightness-110 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+          style={{ backgroundColor: accentHex }}
+        >
+          {authBusy ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4" />
+          )}
+          <span>{ctaLabel}</span>
+        </button>
+      </div>
+    </form>
+  );
 
   return (
-    <div className="relative min-h-screen text-[#f5f8f5] flex flex-col overflow-x-hidden">
-      {/* Live High-Graphics 3D Nature World (Terrain, Lake, Pine/Oak Forest, Soaring Birds & Roaming Wildlife) */}
-      <Nature3DBackground zenMode={zenMode} />
+    <div className="relative min-h-screen w-full bg-[var(--og-bg)] text-[var(--og-text)] flex flex-col justify-between overflow-x-hidden">
+      {/* Full-Viewport Volumetric Rainbow Club & Gemini Ambient Lighting (Zero Sharp Lines) */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div
+          className="og-volumetric-drift absolute -inset-12 opacity-60"
+          style={{
+            background:
+              'radial-gradient(ellipse 56% 44% at 22% 14%, rgba(56,189,248,0.34) 0%, rgba(99,102,241,0.22) 34%, transparent 70%), radial-gradient(ellipse 52% 46% at 84% 18%, rgba(168,85,247,0.3) 0%, rgba(236,72,153,0.18) 38%, transparent 72%)',
+          }}
+        />
+        <div
+          className="og-volumetric-drift-alt absolute -inset-12 opacity-60"
+          style={{
+            background:
+              'radial-gradient(ellipse 54% 46% at 78% 88%, rgba(255,107,0,0.32) 0%, rgba(236,72,153,0.2) 36%, transparent 70%), radial-gradient(ellipse 48% 44% at 14% 82%, rgba(16,185,129,0.26) 0%, rgba(56,189,248,0.16) 36%, transparent 70%)',
+          }}
+        />
+      </div>
 
-      {/* Top Navigation Bar — Solid translucent dark surface (no backdrop-filter over WebGL) */}
-      <header className="relative z-20 shrink-0 bg-[#071319]/86 border-b border-emerald-200/20">
-        <div className="max-w-7xl mx-auto px-3.5 sm:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
-          <div className="flex items-center gap-2 min-w-0">
-            {customLogoUrl && (
-              <img
-                src={customLogoUrl}
-                alt="Custom OlymGate logo"
-                referrerPolicy="no-referrer"
-                className="w-7 h-7 sm:w-8 sm:h-8 object-contain border border-emerald-200/35 bg-[#0b1c24] p-0.5 shrink-0"
-              />
-            )}
-            <span className="logo-3d text-xl sm:text-3xl leading-none whitespace-nowrap">
-              OLYM<span className="text-amber-300">_</span>GATE
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 sm:gap-4 shrink-0">
-            <button
-              type="button"
-              onClick={() => setZenMode((prev) => !prev)}
-              aria-label={zenMode ? 'Show Home Agent' : 'Nature View'}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#0b1f29]/90 border border-emerald-200/30 text-emerald-100 hover:border-amber-300 hover:text-amber-200 font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.1em] transition-colors whitespace-nowrap"
-            >
-              {zenMode ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">
-                {zenMode ? 'Show Home Agent' : 'Nature View'}
-              </span>
-              <span className="sm:hidden">{zenMode ? 'Agent' : '3D View'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onEnterWorkspace('dashboard')}
-              className="px-3 sm:px-4 py-1.5 bg-amber-400 hover:bg-amber-300 text-[#071319] font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.1em] transition-colors whitespace-nowrap"
-            >
-              {isAuthenticated ? 'Workspace' : 'Explore'}
-            </button>
-          </div>
+      {/* Clean Minimal Top Header */}
+      <header className="relative z-10 px-6 sm:px-10 py-5 flex items-center justify-between gap-8">
+        <div className="flex items-center gap-2.5 shrink-0">
+          <img
+            src={OLYMGATE_LOGO_URL}
+            alt="OlymGate logo"
+            className="w-9 h-9 rounded-xl object-cover ring-1 ring-[#ff6b00]/45 shadow-[0_0_20px_rgba(255,107,0,0.4)]"
+          />
+          <span className="font-display og-text-3d text-lg font-bold tracking-tight text-[var(--og-text-strong)] whitespace-nowrap">
+            {OLYMGATE_BRAND_NAME}
+          </span>
         </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            unlockOmnarisAudio();
+            onContinueToSetup(signupName.trim() || undefined);
+          }}
+          className="text-xs font-medium text-[var(--og-muted)] hover:text-[var(--og-text-strong)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+        >
+          Quick Setup →
+        </button>
       </header>
 
-      {/* Main Content Stage */}
-      {zenMode ? (
-        <main className="relative z-10 flex-1 flex items-end justify-between p-6 sm:p-10 pointer-events-none">
-          <div className="bg-[#071319]/82 border border-emerald-200/25 px-5 py-3.5 max-w-md pointer-events-auto">
-            <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-amber-300">
-              OlymGate 3D Nature Sanctuary
-            </p>
-            <p className="mt-1 text-sm text-emerald-50/85">
-              Move your pointer to pan across the sunlit alpine lake, soaring birds, grazing deer,
-              and meadow wildlife. Press <span className="font-mono text-amber-200">H</span> or
-              click Show Home Agent anytime.
-            </p>
+      {/* Main 1440px Balanced 3D Showcase + Flipping Rainbow Auth Stage */}
+      <main className="relative z-10 flex-1 flex items-center justify-center px-5 sm:px-10 py-6">
+        <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+          {/* Left Stage: 3D Floating OMNARIS Bird & 3D OlymGate Identity */}
+          <div className="lg:col-span-6 flex flex-col items-center lg:items-start text-center lg:text-left space-y-5">
+            <OmnarisLogo
+              variant="hero"
+              sizeClass="w-36 sm:w-44 h-auto"
+              spinTrigger={heroSpin}
+              onClick={() => setHeroSpin((n) => n + 1)}
+              title={`Tap to spin ${OMNARIS_BRAND_NAME}`}
+            />
+
+            <div className="space-y-3">
+              <h1 className="font-display og-text-3d text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight leading-[1.06]">
+                <span className="omnaris-gemini-text">{OLYMGATE_BRAND_NAME}</span>
+              </h1>
+              <p className="text-base sm:text-lg text-[var(--og-text)] max-w-md leading-relaxed">
+                Sign in once, set your colors, sounds, and 3D style, then open straight into{' '}
+                <strong className="text-[var(--og-text-strong)]">{OMNARIS_BRAND_NAME}</strong> every time.
+              </p>
+              <p className="text-xs text-[var(--og-muted)] tracking-wide">
+                {OMNARIS_TAGLINE} · {OLYMGATE_ATTRIBUTION}
+              </p>
+            </div>
           </div>
-        </main>
-      ) : (
-        <main className="relative z-10 flex-1 flex items-center py-8 sm:py-12 px-4 sm:px-8">
-          <div className="max-w-7xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-            {/* LEFT: OLYMGATE HOME AGENT DASHBOARD */}
-            <section
-              aria-label="OlymGate Home Agent"
-              className="lg:col-span-7 bg-[#071319]/84 border border-emerald-200/25 shadow-[0_24px_64px_rgba(0,0,0,0.48)] p-6 sm:p-8 flex flex-col gap-6"
-            >
-              <div>
-                <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-amber-300 inline-flex items-center gap-2">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>OlymGate Home Agent · Global Human Potential Ecosystem</span>
-                </p>
-                <h1 className="mt-3 font-display text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.06]">
-                  {greeting}
-                  {isAuthenticated && profile?.fullName ? `, ${profile.fullName}` : ''}.
-                  <span className="block text-emerald-200 font-light text-2xl sm:text-3xl mt-1.5">
-                    What would you like to learn, build, or discover today?
-                  </span>
-                </h1>
-              </div>
 
-              {/* Interactive Home Agent Prompt Box */}
-              <div className="bg-[#0b1d26]/92 border border-emerald-200/25 p-4 sm:p-5 space-y-3.5">
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void handleAskHomeAgent();
-                  }}
-                  className="flex flex-col sm:flex-row gap-2.5"
-                >
-                  <label htmlFor="home-agent-prompt" className="sr-only">
-                    Ask your OlymGate Home Agent
-                  </label>
-                  <input
-                    id="home-agent-prompt"
-                    type="text"
-                    value={agentInput}
-                    onChange={(e) => setAgentInput(e.target.value)}
-                    placeholder="Ask OlymGate Home Agent anything (study plan, skills, scholarships, ideas)..."
-                    className="flex-1 min-w-0 px-3.5 py-2.5 bg-[#061117] border border-white/20 text-sm text-white placeholder:text-emerald-100/45 focus:outline-none focus:border-amber-300"
-                  />
+          {/* Right Stage: 3D Volumetric Rainbow Flipping Auth Card (Log In <-> Sign Up) */}
+          <div className="lg:col-span-6 flex flex-col items-center">
+              <div className="w-full max-w-md space-y-4">
+                {/* 3D Flip Mode Switcher */}
+                <div className="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-[var(--og-surface)] border border-[var(--og-border-strong)] shadow-lg">
                   <button
-                    type="submit"
-                    disabled={agentLoading || !agentInput.trim()}
-                    className="px-5 py-2.5 bg-amber-400 hover:bg-amber-300 text-[#071319] font-mono text-xs font-bold uppercase tracking-[0.12em] inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-55 shrink-0"
+                    type="button"
+                    onClick={() => flipTo('login')}
+                    className={`py-2.5 px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
+                      face === 'login'
+                        ? 'text-white shadow-md'
+                        : 'text-[var(--og-muted)] hover:text-[var(--og-text-strong)]'
+                    }`}
+                    style={face === 'login' ? { backgroundColor: accentHex } : undefined}
                   >
-                    {agentLoading ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Send className="w-3.5 h-3.5" />
-                    )}
-                    <span>Ask Agent</span>
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>Log In</span>
                   </button>
-                </form>
-
-                {/* Quick Agent Prompts */}
-                <div className="flex flex-wrap gap-2">
-                  {HOME_AGENT_PROMPTS.map((q) => (
-                    <button
-                      key={q}
-                      type="button"
-                      disabled={agentLoading}
-                      onClick={() => void handleAskHomeAgent(q)}
-                      className="text-left px-2.5 py-1 bg-[#081720] border border-emerald-200/20 text-xs text-emerald-100/85 hover:border-amber-300 hover:text-amber-200 transition-colors"
-                    >
-                      {q}
-                    </button>
-                  ))}
+                  <button
+                    type="button"
+                    onClick={() => flipTo('signup')}
+                    className={`py-2.5 px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
+                      face === 'signup'
+                        ? 'text-white shadow-md'
+                        : 'text-[var(--og-muted)] hover:text-[var(--og-text-strong)]'
+                    }`}
+                    style={
+                      face === 'signup'
+                        ? {
+                            background:
+                              'linear-gradient(100deg, #3b82f6 0%, #8b5cf6 52%, #ec4899 100%)',
+                          }
+                        : undefined
+                    }
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Create Account</span>
+                  </button>
                 </div>
 
-                {agentError && (
-                  <p className="text-xs font-mono text-rose-300 bg-rose-950/60 border border-rose-400/35 px-3 py-2">
-                    {agentError}
-                  </p>
-                )}
-
-                {agentReply && (
-                  <div className="bg-[#061117] border border-amber-300/35 p-4 space-y-2">
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="font-mono text-[10px] uppercase tracking-[0.15em] text-amber-300">
-                        Home Agent Response · {agentReply.question}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => onEnterWorkspace('ai-engine')}
-                        className="font-mono text-[10px] uppercase tracking-[0.12em] text-emerald-300 hover:text-white whitespace-nowrap"
-                      >
-                        Open AI Engine &rarr;
-                      </button>
-                    </div>
-                    <p className="text-xs sm:text-sm text-emerald-50/90 leading-relaxed whitespace-pre-wrap max-h-44 overflow-y-auto">
-                      {agentReply.answer}
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* 4 Quick Workspace Sector Launchers */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <button
-                  type="button"
-                  onClick={() => onEnterWorkspace('ai-engine')}
-                  className="text-left p-3.5 bg-[#0a1a22]/90 border border-white/15 hover:border-amber-300 transition-colors group"
+                {/* 3D Mouse-Tilt + 180° Y-Axis Flipping Rainbow Card */}
+                <div
+                  className="og-flip-perspective relative w-full"
+                  onMouseMove={handleCardMouseMove}
+                  onMouseLeave={handleCardMouseLeave}
                 >
-                  <Brain className="w-4 h-4 text-amber-300" />
-                  <p className="mt-2 text-sm font-bold text-white group-hover:text-amber-200">
-                    AI Engine
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-emerald-100/65">Multi-model clarity</p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onEnterWorkspace('voice-ai')}
-                  className="text-left p-3.5 bg-[#0a1a22]/90 border border-white/15 hover:border-amber-300 transition-colors group"
-                >
-                  <Mic className="w-4 h-4 text-emerald-300" />
-                  <p className="mt-2 text-sm font-bold text-white group-hover:text-amber-200">
-                    Voice AI
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-emerald-100/65">Talk live via mic</p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onEnterWorkspace('skills')}
-                  className="text-left p-3.5 bg-[#0a1a22]/90 border border-white/15 hover:border-amber-300 transition-colors group"
-                >
-                  <Repeat className="w-4 h-4 text-sky-300" />
-                  <p className="mt-2 text-sm font-bold text-white group-hover:text-amber-200">
-                    Skill Swap
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-emerald-100/65">Mutual peer match</p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onEnterWorkspace('opportunities')}
-                  className="text-left p-3.5 bg-[#0a1a22]/90 border border-white/15 hover:border-amber-300 transition-colors group"
-                >
-                  <Compass className="w-4 h-4 text-amber-300" />
-                  <p className="mt-2 text-sm font-bold text-white group-hover:text-amber-200">
-                    Opportunities
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-emerald-100/65">Grants &amp; mentors</p>
-                </button>
-              </div>
-            </section>
-
-            {/* RIGHT: SIGN UP / LOGIN GATEWAY (GMAIL OR PHONE / EMAIL OTP) */}
-            <section
-              aria-label="Account sign up and login"
-              className="lg:col-span-5 bg-[#071319]/88 border border-amber-300/35 shadow-[0_24px_64px_rgba(0,0,0,0.55)] p-6 sm:p-7"
-            >
-              {isAuthenticated && profile ? (
-                <div className="space-y-5">
-                  <div className="flex items-start justify-between gap-3 pb-4 border-b border-white/12">
-                    <div>
-                      <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-emerald-300 inline-flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Signed In to OlymGate</span>
-                      </p>
-                      <h2 className="mt-1.5 font-display text-2xl font-extrabold text-white">
-                        {profile.fullName}
-                      </h2>
-                      <p className="text-xs font-mono text-emerald-100/70 mt-0.5">
-                        {profile.phoneNumber ? profile.phoneNumber : profile.email}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="bg-[#0b1c25] border border-white/12 p-4 space-y-2 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono uppercase text-emerald-100/60">Age</span>
-                      <span className="text-white font-semibold">
-                        {profile.age ? `${profile.age} yrs` : 'Not set yet'}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="font-mono uppercase text-emerald-100/60">Qualifications</span>
-                      <span className="text-white font-semibold text-right truncate">
-                        {profile.qualifications || 'Not set yet'}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="font-mono uppercase text-emerald-100/60">Skills</span>
-                      <span className="text-amber-200 text-right truncate">
-                        {profile.skillsToTeach.length > 0
-                          ? profile.skillsToTeach.join(', ')
-                          : 'Add your skills'}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {!profile.onboardingCompleted ? (
-                      <button
-                        type="button"
-                        onClick={onOpenWhoAreYou}
-                        className="w-full py-3 px-4 bg-amber-400 hover:bg-amber-300 text-[#071319] font-mono text-xs font-bold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 transition-colors"
+                  <div
+                    aria-hidden="true"
+                    className="og-auth-rainbow-halo pointer-events-none absolute -inset-2 rounded-[34px] blur-2xl opacity-60 -z-10"
+                  />
+                  <div
+                    className="transition-transform duration-200 ease-out"
+                    style={{
+                      transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
+                      transformStyle: 'preserve-3d',
+                    }}
+                  >
+                    <div className={`og-flip-inner ${face === 'signup' ? 'is-flipped' : ''}`}>
+                      {/* FRONT FACE: LOG IN */}
+                      <div
+                        aria-hidden={face !== 'login'}
+                        className={`og-flip-face relative rounded-[29px] p-[1.5px] og-auth-rainbow-halo shadow-[0_24px_70px_rgba(0,0,0,0.58)] ${
+                          face !== 'login' ? 'pointer-events-none' : ''
+                        }`}
                       >
-                        <UserCheck className="w-4 h-4" />
-                        <span>Complete Who Are You? Profile</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onEnterWorkspace('dashboard')}
-                        className="w-full py-3 px-4 bg-amber-400 hover:bg-amber-300 text-[#071319] font-mono text-xs font-bold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 transition-colors"
-                      >
-                        <span>Enter OlymGate Workspace</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    )}
+                        <div className="relative rounded-[27.5px] bg-[var(--og-surface)] p-6 sm:p-7 space-y-5">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              {forgotMode ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setForgotMode(false)}
+                                  className="inline-flex items-center gap-1 text-xs text-[var(--og-muted)] hover:text-[var(--og-text-strong)] mb-1 cursor-pointer"
+                                >
+                                  <ArrowLeft className="w-3.5 h-3.5" />
+                                  <span>Back to Log In</span>
+                                </button>
+                              ) : null}
+                              <h2 className="font-display og-text-3d text-2xl font-bold text-[var(--og-text-strong)]">
+                                {forgotMode ? 'Recover Account' : `Log In to ${OLYMGATE_BRAND_NAME}`}
+                              </h2>
+                              <p className="text-xs text-[var(--og-muted)] mt-0.5">
+                                {forgotMode
+                                  ? 'Verify your email or mobile number to restore access.'
+                                  : 'Instant passwordless sign-in via Email, Phone, or Google.'}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => flipTo('signup')}
+                              title="Flip card to Create Account"
+                              className="p-2 rounded-xl bg-[var(--og-bg)]/80 hover:bg-[var(--og-surface-2)] border border-[var(--og-border)] text-[var(--og-muted)] hover:text-[var(--og-text-strong)] transition-transform hover:rotate-180 cursor-pointer shrink-0"
+                            >
+                              <RotateCw className="w-4 h-4" />
+                            </button>
+                          </div>
 
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        onClick={onOpenWhoAreYou}
-                        className="py-2.5 px-3 bg-[#0c1e28] border border-emerald-200/30 text-emerald-100 hover:border-amber-300 font-mono text-[11px] uppercase tracking-[0.1em]"
-                      >
-                        Edit Who Are You
-                      </button>
-                      <button
-                        type="button"
-                        disabled={authBusy}
-                        onClick={signOut}
-                        className="py-2.5 px-3 bg-[#0c1e28] border border-white/15 text-white/75 hover:text-white font-mono text-[11px] uppercase tracking-[0.1em]"
-                      >
-                        Sign Out
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-5">
-                  <div>
-                    <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-amber-300">
-                      Step 1 of 2 · Sign Up or Sign In
-                    </p>
-                    <h2 className="mt-1.5 font-display text-2xl font-extrabold text-white">
-                      Join OlymGate Sanctuary
-                    </h2>
-                    <p className="mt-1 text-xs text-emerald-100/75 leading-relaxed">
-                      Sign in with your Mobile Number / Gmail OTP or Google account. Next, share who
-                      you are to unlock your personalized ecosystem.
-                    </p>
-                  </div>
+                          {!otpChallenge ? (
+                            <form onSubmit={handleRequestOtp} className="space-y-4">
+                              {renderChannelToggle()}
 
-                  {/* Primary Auth Mode Tabs */}
-                  <div className="grid grid-cols-2 bg-[#0b1c25] border border-white/15 p-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthTab('otp');
-                        setLocalAuthError(null);
-                      }}
-                      className={`py-2 px-3 font-mono text-[11px] uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1.5 transition-colors ${
-                        authTab === 'otp'
-                          ? 'bg-amber-400 text-[#071319] font-bold'
-                          : 'text-emerald-100/75 hover:text-white'
-                      }`}
-                    >
-                      <KeyRound className="w-3.5 h-3.5" />
-                      <span>Number / OTP</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthTab('gmail');
-                        setLocalAuthError(null);
-                      }}
-                      className={`py-2 px-3 font-mono text-[11px] uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1.5 transition-colors ${
-                        authTab === 'gmail'
-                          ? 'bg-amber-400 text-[#071319] font-bold'
-                          : 'text-emerald-100/75 hover:text-white'
-                      }`}
-                    >
-                      <Mail className="w-3.5 h-3.5" />
-                      <span>Gmail Login</span>
-                    </button>
-                  </div>
+                              <div>
+                                <label
+                                  htmlFor="auth-identifier-login"
+                                  className="block text-xs font-medium text-[var(--og-muted)] mb-1.5"
+                                >
+                                  {channel === 'email' ? 'Email Address' : 'Mobile Number'}
+                                </label>
+                                <input
+                                  id="auth-identifier-login"
+                                  type={channel === 'email' ? 'email' : 'tel'}
+                                  required
+                                  value={identifier}
+                                  onChange={(e) => setIdentifier(e.target.value)}
+                                  placeholder={
+                                    channel === 'email' ? 'you@gmail.com' : '+1 555 234 5678'
+                                  }
+                                  className="w-full px-4 py-2.5 rounded-xl bg-[var(--og-bg)]/90 border border-[var(--og-border-strong)] text-sm text-[var(--og-text-strong)] placeholder:text-[var(--og-muted)] focus:outline-none focus:border-[var(--og-accent)]"
+                                />
+                              </div>
 
-                  {authTab === 'otp' ? (
-                    <div className="space-y-4">
-                      {/* Phone vs Email OTP Channel Toggle */}
-                      {!otpChallenge && (
-                        <div className="flex gap-2">
+                              <button
+                                type="submit"
+                                disabled={authBusy}
+                                className="w-full py-3 px-4 rounded-xl text-sm font-semibold text-white inline-flex items-center justify-center gap-2 transition-all hover:brightness-110 disabled:opacity-50 cursor-pointer shadow-[0_8px_28px_rgba(255,107,0,0.36)]"
+                                style={{ backgroundColor: accentHex }}
+                              >
+                                {authBusy ? (
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : (
+                                  <ArrowRight className="w-4 h-4" />
+                                )}
+                                <span>{forgotMode ? 'Send Recovery Code' : 'Continue with Code'}</span>
+                              </button>
+                            </form>
+                          ) : face === 'login' ? (
+                            renderOtpVerifyForm(`Verify & Enter ${OLYMGATE_BRAND_NAME}`)
+                          ) : null}
+
+                          <div className="relative flex items-center justify-center">
+                            <span className="w-full border-t border-[var(--og-border)]" />
+                            <span className="px-3 text-[11px] text-[var(--og-muted)] bg-[var(--og-surface)] absolute">
+                              or
+                            </span>
+                          </div>
+
                           <button
                             type="button"
-                            onClick={() => {
-                              setOtpChannel('phone');
-                              setIdentifier('');
-                              setLocalAuthError(null);
-                            }}
-                            className={`flex-1 py-2 px-3 border font-mono text-[11px] uppercase tracking-[0.08em] inline-flex items-center justify-center gap-1.5 ${
-                              otpChannel === 'phone'
-                                ? 'border-emerald-300 bg-emerald-500/20 text-white font-semibold'
-                                : 'border-white/15 bg-[#0b1b24] text-white/65 hover:text-white'
-                            }`}
+                            disabled={authBusy}
+                            onClick={handleGoogleSignIn}
+                            className="w-full py-2.5 px-4 rounded-xl text-sm font-medium bg-[var(--og-bg)]/90 hover:bg-[var(--og-surface-2)] text-[var(--og-text-strong)] border border-[var(--og-border-strong)] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                           >
-                            <Phone className="w-3.5 h-3.5" />
-                            <span>Phone Number</span>
+                            <Sparkles className="w-4 h-4" style={{ color: accentHex }} />
+                            <span>Continue with Google</span>
                           </button>
+
+                          {combinedError && face === 'login' && (
+                            <p role="alert" className="text-xs font-medium text-rose-400">
+                              {combinedError}
+                            </p>
+                          )}
+
+                          <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--og-muted)] border-t border-[var(--og-border)]">
+                            <button
+                              type="button"
+                              onClick={openForgot}
+                              className="hover:text-[var(--og-text-strong)] underline underline-offset-4 cursor-pointer"
+                            >
+                              Forgot Password?
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                unlockOmnarisAudio();
+                                onContinueToSetup(signupName.trim() || undefined);
+                              }}
+                              className="font-semibold text-[var(--og-text-strong)] hover:underline underline-offset-4 cursor-pointer"
+                            >
+                              Continue without account
+                            </button>
+                          </div>
+
                           <button
                             type="button"
-                            onClick={() => {
-                              setOtpChannel('email');
-                              setIdentifier('');
-                              setLocalAuthError(null);
-                            }}
-                            className={`flex-1 py-2 px-3 border font-mono text-[11px] uppercase tracking-[0.08em] inline-flex items-center justify-center gap-1.5 ${
-                              otpChannel === 'email'
-                                ? 'border-emerald-300 bg-emerald-500/20 text-white font-semibold'
-                                : 'border-white/15 bg-[#0b1b24] text-white/65 hover:text-white'
-                            }`}
+                            onClick={() => flipTo('signup')}
+                            className="w-full py-2 rounded-xl text-xs font-medium text-[var(--og-text)] bg-[var(--og-bg)]/60 hover:bg-[var(--og-surface-2)] border border-[var(--og-border)] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                           >
-                            <Mail className="w-3.5 h-3.5" />
-                            <span>Gmail / Email</span>
+                            <span>New to {OLYMGATE_BRAND_NAME}?</span>
+                            <span className="font-semibold omnaris-gemini-text">
+                              Flip to Create Account →
+                            </span>
                           </button>
                         </div>
-                      )}
+                      </div>
 
-                      {!otpChallenge ? (
-                        <form onSubmit={handleSendOtp} className="space-y-3">
-                          <div>
-                            <label
-                              htmlFor="otp-identifier-input"
-                              className="block font-mono text-[11px] uppercase tracking-[0.12em] text-emerald-100/80 mb-1.5"
-                            >
-                              {otpChannel === 'phone'
-                                ? 'Mobile Number (with country code)'
-                                : 'Gmail or Email Address'}
-                            </label>
-                            <input
-                              id="otp-identifier-input"
-                              type={otpChannel === 'phone' ? 'tel' : 'email'}
-                              required
-                              value={identifier}
-                              onChange={(e) => setIdentifier(e.target.value)}
-                              placeholder={
-                                otpChannel === 'phone' ? '+91 98765 43210' : 'yourname@gmail.com'
-                              }
-                              className="w-full px-3.5 py-2.5 bg-[#0c1d26] border border-white/25 text-white placeholder:text-white/40 text-sm focus:outline-none focus:border-amber-300"
-                            />
-                          </div>
-                          <button
-                            type="submit"
-                            disabled={authBusy}
-                            className="w-full py-3 px-4 bg-amber-400 hover:bg-amber-300 text-[#071319] font-mono text-xs font-bold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
-                          >
-                            {authBusy ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                              <KeyRound className="w-4 h-4" />
-                            )}
-                            <span>Send 6-Digit OTP</span>
-                          </button>
-                        </form>
-                      ) : (
-                        <form onSubmit={handleVerifyOtp} className="space-y-3.5">
-                          <div className="p-3 bg-emerald-950/75 border border-emerald-300/35 space-y-1.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-emerald-200">
-                                Preview OTP Delivery · {otpChallenge.normalizedIdentifier}
-                              </span>
+                      {/* BACK FACE: CREATE ACCOUNT / SIGN UP (180° 3D Flip) */}
+                      <div
+                        aria-hidden={face !== 'signup'}
+                        className={`og-flip-face og-flip-face-back relative rounded-[29px] p-[1.5px] og-auth-rainbow-halo shadow-[0_24px_70px_rgba(0,0,0,0.58)] ${
+                          face !== 'signup' ? 'pointer-events-none' : ''
+                        }`}
+                      >
+                        <div className="relative h-full rounded-[27.5px] bg-[var(--og-surface)] p-6 sm:p-7 space-y-4 flex flex-col justify-between">
+                          <div className="space-y-4">
+                            <div className="flex items-start justify-between gap-3">
+                              <div>
+                                <h2 className="font-display og-text-3d text-2xl font-bold text-[var(--og-text-strong)]">
+                                  Create Account
+                                </h2>
+                                <p className="text-xs text-[var(--og-muted)] mt-0.5">
+                                  Launch your personal {OMNARIS_BRAND_NAME} AI, 3D Lab, and Portfolio.
+                                </p>
+                              </div>
                               <button
                                 type="button"
-                                onClick={() => setOtpCode(otpChallenge.previewCode)}
-                                className="font-mono text-[10px] uppercase tracking-[0.1em] text-amber-300 hover:text-amber-200 underline"
+                                onClick={() => flipTo('login')}
+                                title="Flip card back to Log In"
+                                className="p-2 rounded-xl bg-[var(--og-bg)]/80 hover:bg-[var(--og-surface-2)] border border-[var(--og-border)] text-[var(--og-muted)] hover:text-[var(--og-text-strong)] transition-transform hover:-rotate-180 cursor-pointer shrink-0"
                               >
-                                Auto-Fill
+                                <RotateCw className="w-4 h-4" />
                               </button>
                             </div>
-                            <p className="font-mono text-lg font-bold tracking-[0.25em] text-white">
-                              {otpChallenge.previewCode}
-                            </p>
-                            <p className="text-[11px] text-emerald-100/70">
-                              Preview mode displays the server-generated OTP directly (no external
-                              SMS/SMTP gateway configured). Expires in 5 minutes.
-                            </p>
-                          </div>
 
-                          <div>
-                            <label
-                              htmlFor="otp-code-input"
-                              className="block font-mono text-[11px] uppercase tracking-[0.12em] text-emerald-100/80 mb-1.5"
+                            {!otpChallenge ? (
+                              <form onSubmit={handleRequestOtp} className="space-y-3.5">
+                                {renderChannelToggle()}
+
+                                <div>
+                                  <label
+                                    htmlFor="auth-signup-name"
+                                    className="block text-xs font-medium text-[var(--og-muted)] mb-1"
+                                  >
+                                    Your Name
+                                  </label>
+                                  <input
+                                    id="auth-signup-name"
+                                    type="text"
+                                    value={signupName}
+                                    onChange={(e) => setSignupName(e.target.value)}
+                                    placeholder="Alex Rivera"
+                                    className="w-full px-4 py-2 rounded-xl bg-[var(--og-bg)]/90 border border-[var(--og-border-strong)] text-sm text-[var(--og-text-strong)] placeholder:text-[var(--og-muted)] focus:outline-none focus:border-[var(--og-accent)]"
+                                  />
+                                </div>
+
+                                <div>
+                                  <label
+                                    htmlFor="auth-identifier-signup"
+                                    className="block text-xs font-medium text-[var(--og-muted)] mb-1"
+                                  >
+                                    {channel === 'email' ? 'Email Address' : 'Mobile Number'}
+                                  </label>
+                                  <input
+                                    id="auth-identifier-signup"
+                                    type={channel === 'email' ? 'email' : 'tel'}
+                                    required
+                                    value={identifier}
+                                    onChange={(e) => setIdentifier(e.target.value)}
+                                    placeholder={
+                                      channel === 'email' ? 'you@gmail.com' : '+1 555 234 5678'
+                                    }
+                                    className="w-full px-4 py-2 rounded-xl bg-[var(--og-bg)]/90 border border-[var(--og-border-strong)] text-sm text-[var(--og-text-strong)] placeholder:text-[var(--og-muted)] focus:outline-none focus:border-[var(--og-accent)]"
+                                  />
+                                </div>
+
+                                <button
+                                  type="submit"
+                                  disabled={authBusy}
+                                  className="w-full py-3 px-4 rounded-xl text-sm font-semibold text-white inline-flex items-center justify-center gap-2 transition-all hover:brightness-110 disabled:opacity-50 cursor-pointer shadow-[0_8px_28px_rgba(139,92,246,0.4)]"
+                                  style={{
+                                    background:
+                                      'linear-gradient(100deg, #3b82f6 0%, #8b5cf6 52%, #ec4899 100%)',
+                                  }}
+                                >
+                                  {authBusy ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                  ) : (
+                                    <UserPlus className="w-4 h-4" />
+                                  )}
+                                  <span>Create Free Account</span>
+                                </button>
+                              </form>
+                            ) : face === 'signup' ? (
+                              renderOtpVerifyForm(`Activate ${OLYMGATE_BRAND_NAME} Account`)
+                            ) : null}
+
+                            <button
+                              type="button"
+                              disabled={authBusy}
+                              onClick={handleGoogleSignIn}
+                              className="w-full py-2.5 px-4 rounded-xl text-sm font-medium bg-[var(--og-bg)]/90 hover:bg-[var(--og-surface-2)] text-[var(--og-text-strong)] border border-[var(--og-border-strong)] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                             >
-                              Enter 6-Digit Verification Code
-                            </label>
-                            <input
-                              id="otp-code-input"
-                              type="text"
-                              inputMode="numeric"
-                              maxLength={6}
-                              required
-                              value={otpCode}
-                              onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                              placeholder="123456"
-                              className="w-full px-3.5 py-2.5 bg-[#0c1d26] border border-amber-300/60 text-white font-mono text-lg tracking-[0.3em] text-center placeholder:text-white/30 focus:outline-none focus:border-amber-300"
-                            />
+                              <Sparkles className="w-4 h-4 text-sky-400" />
+                              <span>Sign Up with Google</span>
+                            </button>
+
+                            {combinedError && face === 'signup' && (
+                              <p role="alert" className="text-xs font-medium text-rose-400">
+                                {combinedError}
+                              </p>
+                            )}
                           </div>
 
-                          <button
-                            type="submit"
-                            disabled={authBusy || otpCode.length !== 6}
-                            className="w-full py-3 px-4 bg-amber-400 hover:bg-amber-300 text-[#071319] font-mono text-xs font-bold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-55"
-                          >
-                            {authBusy ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                              <CheckCircle2 className="w-4 h-4" />
-                            )}
-                            <span>Verify OTP &amp; Continue</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOtpChallenge(null);
-                              setOtpCode('');
-                              setLocalAuthError(null);
-                            }}
-                            className="w-full text-center font-mono text-[11px] uppercase tracking-[0.1em] text-emerald-200/75 hover:text-white"
-                          >
-                            Change number / request new OTP
-                          </button>
-                        </form>
-                      )}
-
-                      <div className="relative py-1 flex items-center gap-3">
-                        <div className="flex-1 h-px bg-white/15" />
-                        <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/50">
-                          or instant gmail
-                        </span>
-                        <div className="flex-1 h-px bg-white/15" />
+                          <div className="space-y-2.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => flipTo('login')}
+                              className="w-full py-2 rounded-xl text-xs font-medium text-[var(--og-text)] bg-[var(--og-bg)]/60 hover:bg-[var(--og-surface-2)] border border-[var(--og-border)] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                            >
+                              <span>Already have an account?</span>
+                              <span className="font-semibold" style={{ color: accentHex }}>
+                                ← Flip to Log In
+                              </span>
+                            </button>
+                          </div>
+                        </div>
                       </div>
-
-                      <button
-                        type="button"
-                        disabled={authBusy}
-                        onClick={handleGoogleSignIn}
-                        className="w-full py-2.5 px-4 bg-[#0d222d] hover:bg-[#132f3d] border border-emerald-200/35 text-white font-mono text-xs uppercase tracking-[0.12em] inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
-                      >
-                        <Mail className="w-4 h-4 text-amber-300" />
-                        <span>Continue with Gmail (Google)</span>
-                      </button>
                     </div>
-                  ) : (
-                    <div className="space-y-4">
-                      <div className="p-4 bg-[#0b1d26] border border-white/15 space-y-2">
-                        <p className="text-sm font-semibold text-white">
-                          One-click Gmail Account Sign-In
-                        </p>
-                        <p className="text-xs text-emerald-100/75 leading-relaxed">
-                          Authenticate securely via Google Sign-In. Immediately after signing in,
-                          we&apos;ll ask who you are (name, age, skills, qualifications &amp; goals)
-                          to personalize your workspace.
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={authBusy}
-                        onClick={handleGoogleSignIn}
-                        className="w-full py-3 px-4 bg-amber-400 hover:bg-amber-300 text-[#071319] font-mono text-xs font-bold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
-                      >
-                        {authBusy ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Mail className="w-4 h-4" />
-                        )}
-                        <span>Continue with Gmail (Google)</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {combinedAuthError && (
-                    <div className="px-3.5 py-2.5 bg-rose-950/80 border border-rose-400/45 text-xs font-mono text-rose-200">
-                      {combinedAuthError}
-                    </div>
-                  )}
-
-                  <div className="pt-3 border-t border-white/12 flex items-center justify-between gap-2 text-xs">
-                    <span className="text-emerald-100/60 font-mono text-[10px] uppercase tracking-[0.1em]">
-                      Youth-Safe &amp; Private
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onEnterWorkspace('dashboard')}
-                      className="font-mono text-[11px] uppercase tracking-[0.1em] text-amber-300 hover:text-amber-200 inline-flex items-center gap-1"
-                    >
-                      <span>Preview as Guest</span>
-                      <ArrowRight className="w-3 h-3" />
-                    </button>
                   </div>
                 </div>
-              )}
-            </section>
+              </div>
           </div>
-        </main>
-      )}
+        </div>
+      </main>
+
+      <footer className="relative z-10 py-4 px-6 text-center text-xs text-[var(--og-muted)]">
+        {OLYMGATE_BRAND_NAME} · {OLYMGATE_ATTRIBUTION}
+      </footer>
     </div>
   );
 };

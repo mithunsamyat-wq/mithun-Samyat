@@ -1,0 +1,718 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'mithunsamyat@gmail.com'
+      );
+    }
+
+    // --- Static Validation Blueprints (Zero DB reads, Anti-Update-Gap) ---
+    function isValidPublicRole(role) {
+      return role in [
+        'student',
+        'general_user',
+        'mentor',
+        'expert',
+        'skill_provider',
+        'seller',
+        'service_provider',
+        'delivery_partner',
+        'organisation'
+      ];
+    }
+
+    function isValidProfile(data) {
+      return data is map
+        && data.keys().hasAll(['userId', 'fullName', 'username', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'fullName', 'username', 'email', 'bio', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 64
+        && data.username.matches('^[a-zA-Z0-9_\\-]+$')
+        && (!('email' in data) || (data.email is string && data.email.size() <= 254))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 1000))
+        && data.role is string && isValidPublicRole(data.role)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data) {
+      return data is map
+        && data.keys().hasAll(['userId', 'title', 'model', 'status', 'messageCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'title', 'model', 'status', 'messageCount', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.model is string && data.model.size() >= 1 && data.model.size() <= 64
+        && data.status is string && data.status in ['active', 'archived']
+        && data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data) {
+      return data is map
+        && data.keys().hasAll(['userId', 'conversationId', 'role', 'content', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'conversationId', 'role', 'content', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && isValidId(data.conversationId)
+        && data.role is string && data.role in ['user', 'assistant']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 20000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemory(data) {
+      return data is map
+        && data.keys().hasAll(['userId', 'fact', 'category', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'fact', 'category', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.fact is string && data.fact.size() >= 1 && data.fact.size() <= 500
+        && data.category is string && data.category in ['goal', 'preference', 'study', 'project']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyTopic(topicId) {
+      return topicId in [
+        'mathematics',
+        'physics',
+        'computer-science',
+        'chemistry',
+        'biology',
+        'writing-humanities',
+        'exam-prep'
+      ];
+    }
+
+    function isValidStudyRoom(data) {
+      return data is map
+        && data.keys().hasAll([
+          'name',
+          'topicId',
+          'description',
+          'createdByUid',
+          'createdByName',
+          'status',
+          'aiModerationEnabled',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name',
+          'topicId',
+          'description',
+          'createdByUid',
+          'createdByName',
+          'status',
+          'aiModerationEnabled',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.topicId is string && isValidStudyTopic(data.topicId)
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 320
+        && isValidId(data.createdByUid)
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 64
+        && data.status is string && data.status in ['active', 'archived']
+        && data.aiModerationEnabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyRoomNote(data) {
+      return data is map
+        && data.keys().hasAll([
+          'roomId',
+          'authorUid',
+          'authorName',
+          'title',
+          'content',
+          'tags',
+          'pinned',
+          'moderationStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId',
+          'authorUid',
+          'authorName',
+          'title',
+          'content',
+          'tags',
+          'pinned',
+          'moderationStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.roomId)
+        && isValidId(data.authorUid)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 64
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 6000
+        && data.tags is list && data.tags.size() <= 5
+        && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() >= 1 && data.tags[0].size() <= 28))
+        && data.pinned is bool
+        && data.moderationStatus is string && data.moderationStatus in ['approved', 'guided']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyRoomDoubt(data) {
+      return data is map
+        && data.keys().hasAll([
+          'roomId',
+          'authorUid',
+          'authorName',
+          'title',
+          'details',
+          'status',
+          'moderationStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId',
+          'authorUid',
+          'authorName',
+          'title',
+          'details',
+          'status',
+          'moderationStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.roomId)
+        && isValidId(data.authorUid)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 64
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.details is string && data.details.size() >= 1 && data.details.size() <= 2400
+        && data.status is string && data.status in ['open', 'peer-answered', 'resolved']
+        && data.moderationStatus is string && data.moderationStatus in ['approved', 'guided']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyRoomMessage(data) {
+      return data is map
+        && data.keys().hasAll([
+          'roomId',
+          'authorUid',
+          'authorName',
+          'role',
+          'content',
+          'moderationStatus',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId',
+          'authorUid',
+          'authorName',
+          'role',
+          'content',
+          'moderationStatus',
+          'createdAt'
+        ])
+        && isValidId(data.roomId)
+        && isValidId(data.authorUid)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 64
+        && data.role is string && data.role in ['student', 'ai-moderator']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 2000
+        && data.moderationStatus is string && data.moderationStatus in ['approved', 'guided']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFlashcardDeck(data) {
+      return data is map
+        && data.keys().hasAll([
+          'userId',
+          'title',
+          'subjectId',
+          'sourceType',
+          'sourceLabel',
+          'cardCount',
+          'cardsJson',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'title',
+          'subjectId',
+          'sourceType',
+          'sourceLabel',
+          'cardCount',
+          'cardsJson',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.subjectId is string && data.subjectId in [
+          'mathematics',
+          'physics',
+          'chemistry',
+          'computer-science',
+          'biology',
+          'english-writing',
+          'history-economics',
+          'engineering-robotics'
+        ]
+        && data.sourceType is string && data.sourceType in ['tutor-session', 'uploaded-notes', 'pasted-notes']
+        && data.sourceLabel is string && data.sourceLabel.size() >= 1 && data.sourceLabel.size() <= 120
+        && data.cardCount is int && data.cardCount >= 1 && data.cardCount <= 20
+        && data.cardsJson is string && data.cardsJson.size() >= 2 && data.cardsJson.size() <= 24000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Relational Master Gates (Evaluated after Auth + Static Validation) ---
+    function ownsActiveConversation(conversationId) {
+      return exists(/databases/$(database)/documents/conversations/$(conversationId))
+        && get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid
+        && get(/databases/$(database)/documents/conversations/$(conversationId)).data.status == 'active';
+    }
+
+    function ownsConversation(conversationId) {
+      return exists(/databases/$(database)/documents/conversations/$(conversationId))
+        && get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid;
+    }
+
+    function isActiveStudyRoom(roomId) {
+      return exists(/databases/$(database)/documents/studyRooms/$(roomId))
+        && get(/databases/$(database)/documents/studyRooms/$(roomId)).data.status == 'active';
+    }
+
+    function isStudyRoomOwner(roomId) {
+      return exists(/databases/$(database)/documents/studyRooms/$(roomId))
+        && get(/databases/$(database)/documents/studyRooms/$(roomId)).data.createdByUid == request.auth.uid;
+    }
+
+    // --- Collection: /admins/{adminUid} ---
+    match /admins/{adminUid} {
+      allow get: if isVerifiedUser() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // --- Collection: /profiles/{profileId} (Strict Single-Owner PII Isolation) ---
+    match /profiles/{profileId} {
+      allow get: if isSignedIn() && isValidId(profileId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(profileId)
+        && profileId == request.auth.uid
+        && isValidProfile(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(profileId)
+        && isValidProfile(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'username', 'email', 'bio', 'role', 'updatedAt'])
+          ) || isAdmin()
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(profileId)
+        && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // --- Collection: /conversations/{conversationId} ---
+    match /conversations/{conversationId} {
+      allow get: if isSignedIn() && isValidId(conversationId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(conversationId)
+        && isValidConversation(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().messageCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(conversationId)
+        && isValidConversation(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().userId == request.auth.uid
+            && existing().status == 'active'
+            && (
+              (incoming().status == 'active'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'model', 'messageCount', 'updatedAt'])) ||
+              (incoming().status == 'archived'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+            )
+          ) || isAdmin()
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(conversationId)
+        && (existing().userId == request.auth.uid || isAdmin());
+
+      // --- Subcollection: /conversations/{conversationId}/messages/{messageId} ---
+      match /messages/{messageId} {
+        allow get: if isSignedIn()
+          && isValidId(conversationId)
+          && isValidId(messageId)
+          && (
+            (existing().userId == request.auth.uid && ownsConversation(conversationId)) ||
+            isAdmin()
+          );
+
+        allow list: if isSignedIn()
+          && (
+            (existing().userId == request.auth.uid && ownsConversation(conversationId)) ||
+            isAdmin()
+          );
+
+        allow create: if isVerifiedUser()
+          && isValidId(conversationId)
+          && isValidId(messageId)
+          && isValidMessage(incoming())
+          && incoming().userId == request.auth.uid
+          && incoming().conversationId == conversationId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && ownsActiveConversation(conversationId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(conversationId)
+          && isValidId(messageId)
+          && isValidMessage(incoming())
+          && incoming().userId == existing().userId
+          && incoming().conversationId == existing().conversationId
+          && incoming().role == existing().role
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              existing().userId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'updatedAt'])
+              && ownsActiveConversation(conversationId)
+            ) || isAdmin()
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(conversationId)
+          && isValidId(messageId)
+          && (
+            (existing().userId == request.auth.uid && ownsConversation(conversationId)) ||
+            isAdmin()
+          );
+      }
+    }
+
+    // --- Top-Level Collection: /messages/{messageId} ---
+    match /messages/{messageId} {
+      allow get: if isSignedIn()
+        && isValidId(messageId)
+        && (existing().userId == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(messageId)
+        && isValidMessage(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && ownsActiveConversation(incoming().conversationId);
+
+      allow update: if isVerifiedUser()
+        && isValidId(messageId)
+        && isValidMessage(incoming())
+        && incoming().userId == existing().userId
+        && incoming().conversationId == existing().conversationId
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'updatedAt'])
+            && ownsActiveConversation(existing().conversationId)
+          ) || isAdmin()
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(messageId)
+        && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // --- Collection: /memories/{memoryId} ---
+    match /memories/{memoryId} {
+      allow get: if isSignedIn() && isValidId(memoryId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(memoryId)
+        && isValidMemory(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(memoryId)
+        && isValidMemory(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fact', 'category', 'updatedAt'])
+          ) || isAdmin()
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(memoryId)
+        && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // --- Collection: /studyRooms/{roomId} (Collaborative Peer Study Rooms, Zero PII) ---
+    match /studyRooms/{roomId} {
+      allow get: if isSignedIn()
+        && isValidId(roomId)
+        && (existing().status == 'active' || existing().createdByUid == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().status == 'active' || existing().createdByUid == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(roomId)
+        && isValidStudyRoom(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(roomId)
+        && isValidStudyRoom(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().createdByUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'status', 'aiModerationEnabled', 'updatedAt'])
+          ) || isAdmin()
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(roomId)
+        && (existing().createdByUid == request.auth.uid || isAdmin());
+
+      // --- Subcollection: /studyRooms/{roomId}/notes/{noteId} ---
+      match /notes/{noteId} {
+        allow get: if isSignedIn()
+          && isValidId(roomId)
+          && isValidId(noteId)
+          && existing().roomId == roomId
+          && (isActiveStudyRoom(roomId) || isAdmin());
+
+        allow list: if isSignedIn()
+          && existing().roomId == roomId
+          && (isActiveStudyRoom(roomId) || isAdmin());
+
+        allow create: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(noteId)
+          && isValidStudyRoomNote(incoming())
+          && incoming().roomId == roomId
+          && incoming().authorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isActiveStudyRoom(roomId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(noteId)
+          && isValidStudyRoomNote(incoming())
+          && incoming().roomId == existing().roomId
+          && incoming().authorUid == existing().authorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isActiveStudyRoom(roomId)
+          && (
+            (
+              existing().authorUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'tags', 'pinned', 'updatedAt'])
+            ) ||
+            (
+              isStudyRoomOwner(roomId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'updatedAt'])
+            ) ||
+            isAdmin()
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(noteId)
+          && (existing().authorUid == request.auth.uid || isStudyRoomOwner(roomId) || isAdmin());
+      }
+
+      // --- Subcollection: /studyRooms/{roomId}/doubts/{doubtId} ---
+      match /doubts/{doubtId} {
+        allow get: if isSignedIn()
+          && isValidId(roomId)
+          && isValidId(doubtId)
+          && existing().roomId == roomId
+          && (isActiveStudyRoom(roomId) || isAdmin());
+
+        allow list: if isSignedIn()
+          && existing().roomId == roomId
+          && (isActiveStudyRoom(roomId) || isAdmin());
+
+        allow create: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(doubtId)
+          && isValidStudyRoomDoubt(incoming())
+          && incoming().roomId == roomId
+          && incoming().authorUid == request.auth.uid
+          && incoming().status == 'open'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isActiveStudyRoom(roomId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(doubtId)
+          && isValidStudyRoomDoubt(incoming())
+          && incoming().roomId == existing().roomId
+          && incoming().authorUid == existing().authorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isActiveStudyRoom(roomId)
+          && (
+            (
+              existing().authorUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'details', 'status', 'updatedAt'])
+            ) ||
+            (
+              incoming().status == 'peer-answered'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            ) ||
+            isStudyRoomOwner(roomId) ||
+            isAdmin()
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(doubtId)
+          && (existing().authorUid == request.auth.uid || isStudyRoomOwner(roomId) || isAdmin());
+      }
+
+      // --- Subcollection: /studyRooms/{roomId}/messages/{messageId} ---
+      match /messages/{messageId} {
+        allow get: if isSignedIn()
+          && isValidId(roomId)
+          && isValidId(messageId)
+          && existing().roomId == roomId
+          && (isActiveStudyRoom(roomId) || isAdmin());
+
+        allow list: if isSignedIn()
+          && existing().roomId == roomId
+          && (isActiveStudyRoom(roomId) || isAdmin());
+
+        allow create: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(messageId)
+          && isValidStudyRoomMessage(incoming())
+          && incoming().roomId == roomId
+          && incoming().authorUid == request.auth.uid
+          && incoming().role == 'student'
+          && incoming().createdAt == request.time
+          && isActiveStudyRoom(roomId);
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(messageId)
+          && (existing().authorUid == request.auth.uid || isStudyRoomOwner(roomId) || isAdmin());
+      }
+    }
+
+    // --- Collection: /flashcardDecks/{deckId} (Private AI Study Flashcards, Owner-Only) ---
+    match /flashcardDecks/{deckId} {
+      allow get: if isSignedIn()
+        && isValidId(deckId)
+        && (existing().userId == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(deckId)
+        && isValidFlashcardDeck(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(deckId)
+        && isValidFlashcardDeck(incoming())
+        && incoming().userId == existing().userId
+        && incoming().subjectId == existing().subjectId
+        && incoming().sourceType == existing().sourceType
+        && incoming().sourceLabel == existing().sourceLabel
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'cardCount', 'cardsJson', 'updatedAt'])
+          ) || isAdmin()
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(deckId)
+        && (existing().userId == request.auth.uid || isAdmin());
+    }
+  }
+}

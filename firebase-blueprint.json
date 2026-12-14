@@ -1,0 +1,553 @@
+{
+  "entities": {
+    "Profile": {
+      "title": "User Profile",
+      "description": "Private authenticated user profile strictly owned by userId matching Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID owning this profile."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name of the user."
+        },
+        "username": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique handle for the user."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "Private email address (PII, owner/admin read only)."
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Short biography."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["student", "general_user", "mentor", "expert", "skill_provider", "seller", "service_provider", "delivery_partner", "organisation"],
+          "description": "Non-privileged account role."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["userId", "fullName", "username", "role", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Private AI Conversation",
+      "description": "Private OMNARIS AI conversation thread strictly isolated to its authenticated owner.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID owning this conversation."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Conversation title."
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Selected OMNARIS intelligence tier."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "archived"],
+          "description": "Lifecycle state; archived is terminal for non-admins."
+        },
+        "messageCount": {
+          "type": "integer",
+          "description": "Number of messages in the thread."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["userId", "title", "model", "status", "messageCount", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Private Conversation Message",
+      "description": "Individual message inside an authenticated user's private conversation.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID owning this message."
+        },
+        "conversationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent conversation document ID."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant"],
+          "description": "Speaker role."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000,
+          "description": "Message body."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["userId", "conversationId", "role", "content", "createdAt", "updatedAt"]
+    },
+    "UserMemory": {
+      "title": "Private AI Memory",
+      "description": "Personal AI memory record strictly isolated to its owning user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID owning this memory."
+        },
+        "fact": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Saved user preference or context note."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["goal", "preference", "study", "project"],
+          "description": "Memory category."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["userId", "fact", "category", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "Admin Registry Record",
+      "description": "Server-managed admin registry keyed by UID.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Admin UID."
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server grant timestamp."
+        }
+      },
+      "required": ["userId", "grantedAt"]
+    },
+    "StudyRoom": {
+      "title": "Collaborative Peer Study Room",
+      "description": "Topic-based virtual study room for peer collaboration, shared notes, and AI-moderated doubt solving.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display title of the study room."
+        },
+        "topicId": {
+          "type": "string",
+          "enum": ["mathematics", "physics", "computer-science", "chemistry", "biology", "writing-humanities", "exam-prep"],
+          "description": "Subject topic identifier."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 320,
+          "description": "Study goals and focus for the room."
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase UID of room creator."
+        },
+        "createdByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Public display name of room creator (no PII)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "archived"],
+          "description": "Active or archived lifecycle status."
+        },
+        "aiModerationEnabled": {
+          "type": "boolean",
+          "description": "Whether AI moderation is active in this room."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["name", "topicId", "description", "createdByUid", "createdByName", "status", "aiModerationEnabled", "createdAt", "updatedAt"]
+    },
+    "StudyRoomNote": {
+      "title": "Shared Study Room Note",
+      "description": "Collaborative Markdown study note shared inside an active peer study room.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent study room ID."
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase UID of the note author."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Public display name of author."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Note heading."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 6000,
+          "description": "Note markdown content."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 5 short topic tags."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the note is pinned to the top of the room."
+        },
+        "moderationStatus": {
+          "type": "string",
+          "enum": ["approved", "guided"],
+          "description": "AI moderation outcome."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["roomId", "authorUid", "authorName", "title", "content", "tags", "pinned", "moderationStatus", "createdAt", "updatedAt"]
+    },
+    "StudyRoomDoubt": {
+      "title": "Collaborative Study Doubt",
+      "description": "Student question posted to a study room for collaborative peer and AI-moderated solving.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent study room ID."
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase UID of student who asked the doubt."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Public display name of author."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Short summary of the doubt."
+        },
+        "details": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2400,
+          "description": "Full question context and student attempt."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "peer-answered", "resolved"],
+          "description": "Doubt resolution state."
+        },
+        "moderationStatus": {
+          "type": "string",
+          "enum": ["approved", "guided"],
+          "description": "AI moderation outcome."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["roomId", "authorUid", "authorName", "title", "details", "status", "moderationStatus", "createdAt", "updatedAt"]
+    },
+    "StudyRoomMessage": {
+      "title": "Study Room Discussion Message",
+      "description": "Real-time AI-moderated discussion message posted in a virtual peer study room.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent study room ID."
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase UID of message sender."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Public display name of sender."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["student", "ai-moderator"],
+          "description": "Sender role."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Message body."
+        },
+        "moderationStatus": {
+          "type": "string",
+          "enum": ["approved", "guided"],
+          "description": "AI moderation outcome."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["roomId", "authorUid", "authorName", "role", "content", "moderationStatus", "createdAt"]
+    },
+    "FlashcardDeck": {
+      "title": "FlashcardDeck",
+      "description": "AI-generated study flashcard deck created from an AI tutoring session or uploaded/pasted notes.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Deck title."
+        },
+        "subjectId": {
+          "type": "string",
+          "enum": [
+            "mathematics",
+            "physics",
+            "chemistry",
+            "computer-science",
+            "biology",
+            "english-writing",
+            "history-economics",
+            "engineering-robotics"
+          ],
+          "description": "Tutoring subject identifier."
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["tutor-session", "uploaded-notes", "pasted-notes"],
+          "description": "Origin of generated flashcards."
+        },
+        "sourceLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Human-readable source label or file name."
+        },
+        "cardCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Number of flashcards stored in this deck."
+        },
+        "cardsJson": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24000,
+          "description": "Serialized JSON array of StudyFlashcard objects."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "subjectId",
+        "sourceType",
+        "sourceLabel",
+        "cardCount",
+        "cardsJson",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/Profile" },
+      "description": "Private user profiles enforcing userId == request.auth.uid and PII isolation."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Private AI conversation threads enforcing userId == request.auth.uid."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Messages nested under a conversation enforcing parent ownership and userId == request.auth.uid."
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Top-level private messages collection enforcing userId == request.auth.uid and parent conversation ownership."
+    },
+    "/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/UserMemory" },
+      "description": "Private AI memory items enforcing userId == request.auth.uid."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Read-only admin registry; client writes always denied."
+    },
+    "/studyRooms/{roomId}": {
+      "schema": { "$ref": "#/entities/StudyRoom" },
+      "description": "Active collaborative peer study rooms readable by signed-in students with creator/admin governance."
+    },
+    "/studyRooms/{roomId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/StudyRoomNote" },
+      "description": "Collaborative notes scoped to an active study room with author ownership."
+    },
+    "/studyRooms/{roomId}/doubts/{doubtId}": {
+      "schema": { "$ref": "#/entities/StudyRoomDoubt" },
+      "description": "Collaborative doubt threads scoped to an active study room."
+    },
+    "/studyRooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/StudyRoomMessage" },
+      "description": "AI-moderated room messages scoped to an active study room."
+    },
+    "/flashcardDecks/{deckId}": {
+      "schema": { "$ref": "#/entities/FlashcardDeck" },
+      "description": "Private AI-generated study flashcard decks enforcing userId == request.auth.uid."
+    }
+  }
+}

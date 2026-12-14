@@ -1,0 +1,60 @@
+{
+  "vew62Ky9fPRHxX4MKnaRiTyfSD73": [
+    {
+      "id": "preset-warm-companion",
+      "ownerUid": "vew62Ky9fPRHxX4MKnaRiTyfSD73",
+      "name": "Girl · Warm Companion",
+      "provider": "gemini_voice_design",
+      "providerLabel": "OMNARIS Custom Female Tone",
+      "baseVoiceName": "Kore",
+      "externalCloneVoiceId": null,
+      "acousticStyleSummary": "Warm, natural, affectionate youth female voice with smooth everyday cadence, gentle smiles, and clear Kannada-Telugu-Hindi-English pronunciation",
+      "languages": [
+        "English",
+        "Kannada",
+        "Kanglish",
+        "Telugu",
+        "Telugu + Kannada",
+        "Hindi"
+      ],
+      "status": "ready",
+      "isDefault": false,
+      "consentConfirmed": true,
+      "consentStatement": "User custom voice profile",
+      "consentTimestamp": "2026-12-13T15:34:05.622Z",
+      "sampleDurationSec": 0,
+      "createdAt": "2026-12-13T15:34:05.622Z",
+      "previewAudioBase64": null,
+      "previewMimeType": null,
+      "honestyNote": "Editable custom adult female voice style anchored to OMNARIS (Kore)."
+    },
+    {
+      "id": "preset-expressive-cinema",
+      "ownerUid": "vew62Ky9fPRHxX4MKnaRiTyfSD73",
+      "name": "Girl · Expressive & Witty",
+      "provider": "gemini_voice_design",
+      "providerLabel": "OMNARIS Custom Female Tone",
+      "baseVoiceName": "Kore",
+      "externalCloneVoiceId": null,
+      "acousticStyleSummary": "Expressive, sharp, playful youth female voice with lively intonation, crisp timing, warm humor, and natural conversational pauses",
+      "languages": [
+        "English",
+        "Kannada",
+        "Kanglish",
+        "Telugu",
+        "Telugu + Kannada",
+        "Hindi"
+      ],
+      "status": "ready",
+      "isDefault": true,
+      "consentConfirmed": true,
+      "consentStatement": "User custom voice profile",
+      "consentTimestamp": "2026-12-13T15:23:19.265Z",
+      "sampleDurationSec": 0,
+      "createdAt": "2026-12-13T15:23:19.265Z",
+      "previewAudioBase64": null,
+      "previewMimeType": null,
+      "honestyNote": "Editable custom adult female voice style anchored to OMNARIS (Kore)."
+    }
+  ]
+}

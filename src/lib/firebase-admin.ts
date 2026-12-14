@@ -1,6 +1,10 @@
+import { readFileSync } from 'fs';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import firebaseConfig from '../../firebase-applet-config.json';
+
+const firebaseConfig = JSON.parse(
+  readFileSync(new URL('../../firebase-applet-config.json', import.meta.url), 'utf-8')
+) as { projectId?: string };
 
 if (!getApps().length) {
   initializeApp({
